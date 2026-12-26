@@ -13,6 +13,8 @@ import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.server.ResponseStatusException;
 
 // Each cart is a Redis hash: product id -> quantity.
@@ -59,6 +61,11 @@ public class CartService {
 
     public void removeItem(Long userId, Long productId) {
         hash.delete(key(userId), productId.toString());
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void removeOrderedItems(CartOrderedEvent event) {
+        hash.delete(key(event.userId()), event.productIds().stream().map(String::valueOf).toArray());
     }
 
     private static String key(Long userId) {

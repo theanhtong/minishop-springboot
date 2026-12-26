@@ -9,7 +9,7 @@ without overselling or losing anything.
 
 ## Status
 
-Work in progress. Users can register, log in, see products and fill a cart. Admins can manage products. There are no orders yet.
+Work in progress. Users can register, log in, see products, fill a cart and place an order. Admins can manage products. There is no payment yet, so orders stay `PENDING`.
 
 ## Tech stack
 
@@ -99,12 +99,29 @@ The `postman/collections/Mini Shop API` folder has a request for every endpoint,
 | GET | `/cart` | Logged in | My cart with the current prices |
 | PUT | `/cart/items/{productId}` | Logged in | Add an item or change its quantity |
 | DELETE | `/cart/items/{productId}` | Logged in | Remove an item |
+| POST | `/orders` | Logged in | Order everything in my cart |
+| GET | `/orders?page=0&size=20` | Logged in | My orders, newest first |
+| GET | `/orders/{id}` | Logged in | One of my orders with its items |
 | POST | `/admin/products` | Admin | Add a product with no stock |
 | PUT | `/admin/products/{id}` | Admin | Change the name and price |
 | POST | `/admin/products/{id}/stock` | Admin | Add stock |
 
 Send the access token in the `Authorization: Bearer <token>` header.
 The only admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the app starts.
+
+## How placing an order works
+
+`POST /orders` needs an `Idempotency-Key` header with a UUID. Sending the same key again returns the same order.
+
+Everything happens in one transaction, so it all succeeds or nothing changes:
+
+1. Lock the user, so two clicks run one after the other.
+2. Take the stock with `UPDATE ... SET stock = stock - n WHERE id = ? AND stock >= n`.
+   Products are always updated in ascending id order to avoid deadlocks.
+3. Save the order as `PENDING` with the current prices. It expires after 15 minutes.
+4. Save an `ORDER_CREATED` event in `outbox_events`.
+
+After the commit, the ordered items are removed from the cart. A user can have at most 3 unpaid orders.
 
 ## Run the tests
 

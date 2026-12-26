@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{baseUrl}}/orders"
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{buyerToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 400', () => pm.response.to.have.status(400));
+    language: text/javascript
+order: 7000

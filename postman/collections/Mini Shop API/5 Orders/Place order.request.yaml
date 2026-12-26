@@ -1,0 +1,23 @@
+$kind: http-request
+url: "{{baseUrl}}/orders"
+method: POST
+headers:
+  Idempotency-Key: "{{orderKey}}"
+auth:
+  type: bearer
+  credentials:
+    token: "{{buyerToken}}"
+scripts:
+  - type: beforeRequest
+    code: |-
+      pm.collectionVariables.set('orderKey', pm.variables.replaceIn('{{$guid}}'));
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+      const order = pm.response.json();
+      pm.collectionVariables.set('orderId', order.id);
+      pm.test('Order is pending', () => pm.expect(order.status).to.eql('PENDING'));
+      pm.test('Quantity is 2', () => pm.expect(order.items[0].quantity).to.eql(2));
+    language: text/javascript
+order: 4000

@@ -9,6 +9,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -52,6 +53,17 @@ public class ProductService {
         productRepository.addStock(id, quantity);
         events.publishEvent(new ProductChangedEvent(id));
         return ProductResponse.from(findProduct(id));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Product takeStock(Long id, int quantity) {
+        boolean taken = productRepository.takeStock(id, quantity) == 1;
+        Product product = findProduct(id);
+        if (!taken) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Not enough stock: " + product.getName());
+        }
+        events.publishEvent(new ProductChangedEvent(id));
+        return product;
     }
 
     private Product findProduct(Long id) {
