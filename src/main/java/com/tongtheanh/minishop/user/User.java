@@ -38,4 +38,10 @@ public class User {
         this.hashedPassword = hashedPassword;
         this.fullName = fullName;
     }
+
+    public static User admin(String email, String hashedPassword, String fullName) {
+        User user = new User(email, hashedPassword, fullName);
+        user.role = Role.ADMIN;
+        return user;
+    }
 }

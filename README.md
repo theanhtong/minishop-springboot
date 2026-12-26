@@ -9,11 +9,11 @@ without overselling or losing anything.
 
 ## Status
 
-Work in progress. The project setup and the database schema are ready. There are no shop features yet.
+Work in progress. Users can register, log in and log out. There are no shop features yet.
 
 ## Tech stack
 
-Java 21, Spring Boot 4, Spring Data JPA, PostgreSQL 17, Redis, Flyway, Swagger,
+Java 21, Spring Boot 4, Spring Security, Spring Data JPA, PostgreSQL 17, Redis, Flyway, Swagger,
 Docker, JUnit, Testcontainers
 
 ## Database
@@ -34,14 +34,20 @@ Money is stored as whole numbers of VND.
 
 You need Docker. Java 21 is only needed for development.
 
-1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`.
-2. Start everything:
+1. Copy `.env.example` to `.env`.
+2. Set `POSTGRES_PASSWORD`, `ADMIN_PASSWORD` and `JWT_SECRET`. You can create a secret with:
+
+   ```bash
+   openssl rand -base64 32
+   ```
+
+3. Start everything:
 
    ```bash
    docker compose --profile app up -d --build
    ```
 
-3. Open Swagger at `http://localhost:8082/swagger-ui.html`.
+4. Open Swagger at `http://localhost:8082/swagger-ui.html`.
 
 ### Development
 
@@ -51,6 +57,19 @@ Run only PostgreSQL and Redis in Docker, and the app on your machine:
 docker compose up -d
 ./mvnw spring-boot:run
 ```
+
+## API
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| POST | `/auth/register` | Public | Create a customer |
+| POST | `/auth/login` | Public | Get an access token (15 minutes) and a refresh token (7 days) |
+| POST | `/auth/refresh` | Refresh token | Get a new access token |
+| POST | `/auth/logout` | Refresh token | Delete the refresh token |
+| GET | `/users/me` | Logged in | My profile |
+
+Send the access token in the `Authorization: Bearer <token>` header.
+The only admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the app starts.
 
 ## Run the tests
 
