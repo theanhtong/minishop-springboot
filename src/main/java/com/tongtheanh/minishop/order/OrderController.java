@@ -3,6 +3,8 @@ package com.tongtheanh.minishop.order;
 import com.tongtheanh.minishop.common.PageResponse;
 import com.tongtheanh.minishop.order.dto.OrderResponse;
 import com.tongtheanh.minishop.order.dto.OrderSummaryResponse;
+import com.tongtheanh.minishop.order.dto.PlaceOrderRequest;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.util.UUID;
@@ -13,6 +15,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -29,8 +32,9 @@ public class OrderController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public OrderResponse placeOrder(@AuthenticationPrincipal Jwt jwt,
-                                    @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-        return orderService.placeOrder(Long.valueOf(jwt.getSubject()), idempotencyKey);
+                                    @RequestHeader("Idempotency-Key") UUID idempotencyKey,
+                                    @Valid @RequestBody PlaceOrderRequest request) {
+        return orderService.placeOrder(Long.valueOf(jwt.getSubject()), idempotencyKey, request.paymentMethod());
     }
 
     @GetMapping

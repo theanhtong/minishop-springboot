@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -67,7 +68,7 @@ class OrderTests extends IntegrationTest {
     void expiresFifteenMinutesAfterTheOrder() {
         addToCart(customer, newProduct(1000, 1), 1);
 
-        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID());
+        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER);
 
         assertThat(Duration.between(order.createdAt(), order.expiresAt()))
                 .isCloseTo(Duration.ofMinutes(15), Duration.ofSeconds(5));
@@ -78,7 +79,7 @@ class OrderTests extends IntegrationTest {
         Long mouse = newProduct(250_000, 10);
         addToCart(customer, mouse, 2);
 
-        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID());
+        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER);
 
         Map<String, Object> event = jdbc.queryForMap("""
                 select type, sent_at, (payload ->> 'orderId')::bigint as order_id,
@@ -95,7 +96,7 @@ class OrderTests extends IntegrationTest {
     void keepsThePriceFromTheTimeOfTheOrder() throws Exception {
         Long mouse = newProduct(250_000, 10);
         addToCart(customer, mouse, 1);
-        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID());
+        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER);
 
         jdbc.update("update products set price = 999000 where id = ?", mouse);
 
@@ -137,23 +138,32 @@ class OrderTests extends IntegrationTest {
     }
 
     @Test
-    void needsLoginAndAValidIdempotencyKey() throws Exception {
-        mvc.perform(post("/orders").header("Idempotency-Key", UUID.randomUUID()))
+    void needsLoginAValidKeyAndAPaymentMethod() throws Exception {
+        String body = "{\"paymentMethod\": \"COD\"}";
+        mvc.perform(post("/orders").header("Idempotency-Key", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(post("/orders").header(HttpHeaders.AUTHORIZATION, bearer(customer)))
+        mvc.perform(post("/orders").header(HttpHeaders.AUTHORIZATION, bearer(customer))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/orders").header(HttpHeaders.AUTHORIZATION, bearer(customer))
-                        .header("Idempotency-Key", "not-a-uuid"))
+                        .header("Idempotency-Key", "not-a-uuid")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest());
+        mvc.perform(post("/orders").header(HttpHeaders.AUTHORIZATION, bearer(customer))
+                        .header("Idempotency-Key", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.paymentMethod").exists());
     }
 
     @Test
     void showsOnlyMyOrders() throws Exception {
         Long mouse = newProduct(1000, 10);
         addToCart(customer, mouse, 1);
-        Long first = orderService.placeOrder(customer.getId(), UUID.randomUUID()).id();
+        Long first = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER).id();
         addToCart(customer, mouse, 1);
-        Long second = orderService.placeOrder(customer.getId(), UUID.randomUUID()).id();
+        Long second = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER).id();
         User other = newCustomer();
 
         mvc.perform(get("/orders").header(HttpHeaders.AUTHORIZATION, bearer(customer)))
@@ -190,9 +200,9 @@ class OrderTests extends IntegrationTest {
         UUID key = UUID.randomUUID();
         addToCart(customer, mouse, 1);
 
-        OrderResponse first = orderService.placeOrder(customer.getId(), key);
+        OrderResponse first = orderService.placeOrder(customer.getId(), key, PaymentMethod.BANK_TRANSFER);
         addToCart(customer, mouse, 1);
-        OrderResponse second = orderService.placeOrder(customer.getId(), key);
+        OrderResponse second = orderService.placeOrder(customer.getId(), key, PaymentMethod.BANK_TRANSFER);
 
         assertThat(second.id()).isEqualTo(first.id());
         assertThat(second.items()).isEqualTo(first.items());
@@ -206,7 +216,7 @@ class OrderTests extends IntegrationTest {
         addToCart(customer, mouse, 1);
         List<Callable<?>> clicks = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
-            clicks.add(() -> orderService.placeOrder(customer.getId(), key));
+            clicks.add(() -> orderService.placeOrder(customer.getId(), key, PaymentMethod.BANK_TRANSFER));
         }
 
         assertThat(runTogether(clicks)).isEmpty();
@@ -222,7 +232,7 @@ class OrderTests extends IntegrationTest {
         for (int i = 0; i < 100; i++) {
             User buyer = newCustomer();
             addToCart(buyer, laptop, 1);
-            buyers.add(() -> orderService.placeOrder(buyer.getId(), UUID.randomUUID()));
+            buyers.add(() -> orderService.placeOrder(buyer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER));
         }
 
         List<Throwable> errors = runTogether(buyers);
@@ -242,7 +252,7 @@ class OrderTests extends IntegrationTest {
             User buyer = newCustomer();
             addToCart(buyer, i % 2 == 0 ? a : b, 1);
             addToCart(buyer, i % 2 == 0 ? b : a, 1);
-            buyers.add(() -> orderService.placeOrder(buyer.getId(), UUID.randomUUID()));
+            buyers.add(() -> orderService.placeOrder(buyer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER));
         }
 
         assertThat(runTogether(buyers)).isEmpty();
@@ -275,7 +285,9 @@ class OrderTests extends IntegrationTest {
     private ResultActions placeOrder(UUID key) throws Exception {
         return mvc.perform(post("/orders")
                 .header(HttpHeaders.AUTHORIZATION, bearer(customer))
-                .header("Idempotency-Key", key));
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentMethod\": \"BANK_TRANSFER\"}"));
     }
 
     private ResultActions getOrder(User user, Long id) throws Exception {

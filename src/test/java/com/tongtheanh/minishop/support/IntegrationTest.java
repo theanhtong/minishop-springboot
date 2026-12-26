@@ -24,7 +24,11 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(properties = {
         "app.jwt.secret=dGVzdC1vbmx5LXNlY3JldC1rZXktMzItYnl0ZXMhISE=",
         "app.admin.email=admin@example.com",
-        "app.admin.password=admin-secret"
+        "app.admin.password=admin-secret",
+        "app.payment.provider=simulator",
+        "app.payment.webhook-secret=test-webhook-secret",
+        // Tests call the job themselves.
+        "app.order-expiry-interval=1h"
 })
 @AutoConfigureMockMvc
 @Import(ContainersTestConfig.class)

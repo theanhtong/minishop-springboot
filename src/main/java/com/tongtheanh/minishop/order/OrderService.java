@@ -12,6 +12,7 @@ import com.tongtheanh.minishop.user.User;
 import com.tongtheanh.minishop.user.UserRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -52,7 +53,7 @@ public class OrderService {
     }
 
     @Transactional
-    public OrderResponse placeOrder(Long userId, UUID idempotencyKey) {
+    public OrderResponse placeOrder(Long userId, UUID idempotencyKey, PaymentMethod paymentMethod) {
         // Orders of the same user run one after another, so the two checks below are safe.
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
@@ -71,7 +72,9 @@ public class OrderService {
         if (quantities.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Your cart is empty");
         }
-        Order order = new Order(user, idempotencyKey, Instant.now().plus(orderTtl));
+        // Cash is paid on delivery, so those orders never expire.
+        Instant expiresAt = paymentMethod == PaymentMethod.COD ? null : Instant.now().plus(orderTtl);
+        Order order = new Order(user, idempotencyKey, paymentMethod, expiresAt);
         quantities.forEach((productId, quantity) ->
                 order.addItem(productService.takeStock(productId, quantity), quantity));
         orderRepository.save(order);
@@ -79,6 +82,38 @@ public class OrderService {
 
         events.publishEvent(new CartOrderedEvent(userId, quantities.keySet()));
         return OrderResponse.from(order);
+    }
+
+    @Transactional
+    public boolean cancelIfUnpaid(Long orderId) {
+        Order order = findForUpdate(orderId);
+        if (!order.isPending()) {
+            return false;
+        }
+        cancel(order);
+        return true;
+    }
+
+    @Transactional
+    public OrderResponse cancelCodOrder(Long orderId) {
+        Order order = findForUpdate(orderId);
+        if (!order.isPending() || order.getPaymentMethod() != PaymentMethod.COD) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only pending COD orders can be cancelled");
+        }
+        cancel(order);
+        return OrderResponse.from(order);
+    }
+
+    private void cancel(Order order) {
+        order.cancel();
+        order.getItems().stream()
+                .sorted(Comparator.comparing(item -> item.getProduct().getId()))
+                .forEach(item -> productService.addStock(item.getProduct().getId(), item.getQuantity()));
+    }
+
+    private Order findForUpdate(Long orderId) {
+        return orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
     }
 
     public PageResponse<OrderSummaryResponse> getOrders(Long userId, int page, int size) {

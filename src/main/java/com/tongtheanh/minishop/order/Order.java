@@ -40,6 +40,9 @@ public class Order {
     @Enumerated(EnumType.STRING)
     private OrderStatus status = OrderStatus.PENDING;
 
+    @Enumerated(EnumType.STRING)
+    private PaymentMethod paymentMethod;
+
     private long totalAmount = 0;
 
     private UUID idempotencyKey;
@@ -52,10 +55,30 @@ public class Order {
     @OrderBy("id")
     private List<OrderItem> items = new ArrayList<>();
 
-    public Order(User user, UUID idempotencyKey, Instant expiresAt) {
+    public Order(User user, UUID idempotencyKey, PaymentMethod paymentMethod, Instant expiresAt) {
         this.user = user;
         this.idempotencyKey = idempotencyKey;
+        this.paymentMethod = paymentMethod;
         this.expiresAt = expiresAt;
+    }
+
+    public boolean isPending() {
+        return status == OrderStatus.PENDING;
+    }
+
+    public void markPaid() {
+        leavePending(OrderStatus.PAID);
+    }
+
+    public void cancel() {
+        leavePending(OrderStatus.CANCELLED);
+    }
+
+    private void leavePending(OrderStatus next) {
+        if (!isPending()) {
+            throw new IllegalStateException("Order " + id + " is already " + status);
+        }
+        status = next;
     }
 
     public void addItem(Product product, int quantity) {

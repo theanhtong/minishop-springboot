@@ -7,7 +7,9 @@ import com.tongtheanh.minishop.event.EventType;
 import com.tongtheanh.minishop.event.OutboxEvent;
 import com.tongtheanh.minishop.event.ProcessedEvent;
 import com.tongtheanh.minishop.order.Order;
+import com.tongtheanh.minishop.order.PaymentMethod;
 import com.tongtheanh.minishop.payment.Payment;
+import com.tongtheanh.minishop.payment.PaymentProvider;
 import com.tongtheanh.minishop.payment.PaymentStatus;
 import com.tongtheanh.minishop.product.Product;
 import com.tongtheanh.minishop.support.IntegrationTest;
@@ -35,11 +37,11 @@ class SchemaTests extends IntegrationTest {
         em.persist(user);
         em.persist(shirt);
         em.persist(hat);
-        Order order = new Order(user, UUID.randomUUID(), Instant.now().plusSeconds(900));
+        Order order = new Order(user, UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, Instant.now().plusSeconds(900));
         order.addItem(shirt, 2);
         order.addItem(hat, 1);
         em.persist(order);
-        Payment payment = new Payment(order, "GD-entity", 450_000, PaymentStatus.PAID);
+        Payment payment = new Payment(order, PaymentProvider.SIMULATOR, "GD-entity", 450_000, PaymentStatus.PAID);
         em.persist(payment);
         OutboxEvent event = new OutboxEvent(order, EventType.ORDER_CREATED, "{\"orderId\": 1}");
         em.persist(event);
@@ -101,6 +103,18 @@ class SchemaTests extends IntegrationTest {
     }
 
     @Test
+    void onlyCodOrdersHaveNoExpiryTime() {
+        String sql = """
+                insert into orders (user_id, total_amount, idempotency_key, payment_method, expires_at)
+                values (?, 1000, gen_random_uuid(), ?, null)""";
+        long user = newUser("cod@example.com");
+
+        assertThat(jdbc.update(sql, user, "COD")).isEqualTo(1);
+        assertThatThrownBy(() -> jdbc.update(sql, user, "BANK_TRANSFER"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     void eachConsumerProcessesAnEventOnce() {
         String sql = "insert into processed_events (consumer, event_id) values (?, ?)";
         jdbc.update(sql, "email", 1000);
@@ -121,8 +135,8 @@ class SchemaTests extends IntegrationTest {
 
     private long newPayment(Long orderId, String transactionId, String status) {
         return insert("""
-                insert into payments (order_id, transaction_id, amount, status)
-                values (?, ?, 200000, ?) returning id""", orderId, transactionId, status);
+                insert into payments (order_id, provider, transaction_id, amount, status)
+                values (?, 'SIMULATOR', ?, 200000, ?) returning id""", orderId, transactionId, status);
     }
 
     private long insert(String sql, Object... args) {

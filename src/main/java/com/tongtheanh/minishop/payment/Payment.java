@@ -30,6 +30,9 @@ public class Payment {
     @JoinColumn(name = "order_id")
     private Order order;
 
+    @Enumerated(EnumType.STRING)
+    private PaymentProvider provider;
+
     private String transactionId;
 
     private long amount;
@@ -39,8 +42,9 @@ public class Payment {
 
     private Instant createdAt = Instant.now();
 
-    public Payment(Order order, String transactionId, long amount, PaymentStatus status) {
+    public Payment(Order order, PaymentProvider provider, String transactionId, long amount, PaymentStatus status) {
         this.order = order;
+        this.provider = provider;
         this.transactionId = transactionId;
         this.amount = amount;
         this.status = status;
