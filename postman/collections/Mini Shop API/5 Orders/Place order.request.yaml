@@ -3,10 +3,12 @@ url: "{{baseUrl}}/orders"
 method: POST
 headers:
   Idempotency-Key: "{{orderKey}}"
-auth:
-  type: bearer
-  credentials:
-    token: "{{buyerToken}}"
+body:
+  type: json
+  content: |-
+    {
+      "paymentMethod": "BANK_TRANSFER"
+    }
 scripts:
   - type: beforeRequest
     code: |-
@@ -17,7 +19,7 @@ scripts:
       pm.test('Status is 201', () => pm.response.to.have.status(201));
       const order = pm.response.json();
       pm.collectionVariables.set('orderId', order.id);
-      pm.test('Order is pending', () => pm.expect(order.status).to.eql('PENDING'));
-      pm.test('Quantity is 2', () => pm.expect(order.items[0].quantity).to.eql(2));
+      pm.collectionVariables.set('orderTotal', order.totalAmount);
+      pm.test('Order is PENDING', () => pm.expect(order.status).to.eql('PENDING'));
     language: text/javascript
-order: 4000
+order: 2000

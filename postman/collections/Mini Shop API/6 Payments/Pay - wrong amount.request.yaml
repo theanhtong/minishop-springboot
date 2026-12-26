@@ -1,19 +1,16 @@
 $kind: http-request
-url: "{{baseUrl}}/auth/login"
+url: "{{baseUrl}}/simulator/transfers"
 method: POST
 body:
   type: json
   content: |-
     {
-      "email": "{{buyerEmail}}",
-      "password": "password123"
+      "orderId": {{orderId}},
+      "amount": 1000
     }
-auth:
-  type: noauth
 scripts:
   - type: afterResponse
     code: |-
       pm.test('Status is 200', () => pm.response.to.have.status(200));
-      pm.collectionVariables.set('buyerToken', pm.response.json().accessToken);
     language: text/javascript
 order: 2000

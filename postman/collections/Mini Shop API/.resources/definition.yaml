@@ -8,10 +8,10 @@ variables:
   productId: ""
   productPrice: ""
   newProductId: ""
-  buyerEmail: ""
-  buyerToken: ""
   orderKey: ""
   orderId: ""
+  orderTotal: ""
+  codOrderId: ""
 auth:
   - id: e6aff19f-9a79-416c-84b5-aea74ecaf03e
     type: bearer

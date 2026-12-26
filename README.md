@@ -9,7 +9,7 @@ without overselling or losing anything.
 
 ## Status
 
-Work in progress. Users can register, log in, see products, fill a cart and place an order. Admins can manage products. There is no payment yet, so orders stay `PENDING`.
+Work in progress. Users can register, log in, see products, fill a cart, place an order and pay for it. Admins can manage products and cash on delivery orders. Events are saved but not sent yet.
 
 ## Tech stack
 
@@ -22,7 +22,7 @@ Docker, JUnit, Testcontainers
 |---|---|
 | `users` | Customers and admins |
 | `products` | Name, price, stock and sold count |
-| `orders` | Status, total, expiry time and idempotency key |
+| `orders` | Status, payment method, total, expiry time and idempotency key |
 | `order_items` | Quantity and the price at the time of the order |
 | `payments` | Money that arrived, including money that needs a refund |
 | `outbox_events` | Events that wait to be sent |
@@ -35,7 +35,7 @@ Money is stored as whole numbers of VND.
 You need Docker. Java 21 is only needed for development.
 
 1. Copy `.env.example` to `.env`.
-2. Set `POSTGRES_PASSWORD`, `ADMIN_PASSWORD` and `JWT_SECRET`. You can create a secret with:
+2. Set `POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET`. You can create a secret with:
 
    ```bash
    openssl rand -base64 32
@@ -102,26 +102,62 @@ The `postman/collections/Mini Shop API` folder has a request for every endpoint,
 | POST | `/orders` | Logged in | Order everything in my cart |
 | GET | `/orders?page=0&size=20` | Logged in | My orders, newest first |
 | GET | `/orders/{id}` | Logged in | One of my orders with its items |
+| GET | `/orders/{id}/payment` | Logged in | How to pay: amount, transfer content and QR code |
+| POST | `/payments/webhook` | Signature | The payment gateway reports money here |
+| POST | `/simulator/transfers` | Logged in | Pretend to pay. Only with `PAYMENT_PROVIDER=simulator` |
 | POST | `/admin/products` | Admin | Add a product with no stock |
 | PUT | `/admin/products/{id}` | Admin | Change the name and price |
 | POST | `/admin/products/{id}/stock` | Admin | Add stock |
+| POST | `/admin/orders/{id}/confirm-cash` | Admin | The customer paid cash for a COD order |
+| POST | `/admin/orders/{id}/cancel` | Admin | Cancel a COD order and return its stock |
 
 Send the access token in the `Authorization: Bearer <token>` header.
 The only admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the app starts.
 
 ## How placing an order works
 
-`POST /orders` needs an `Idempotency-Key` header with a UUID. Sending the same key again returns the same order.
+`POST /orders` needs a `paymentMethod` (`BANK_TRANSFER` or `COD`) and an `Idempotency-Key` header with a UUID. Sending the same key again returns the same order.
 
 Everything happens in one transaction, so it all succeeds or nothing changes:
 
 1. Lock the user, so two clicks run one after the other.
 2. Take the stock with `UPDATE ... SET stock = stock - n WHERE id = ? AND stock >= n`.
    Products are always updated in ascending id order to avoid deadlocks.
-3. Save the order as `PENDING` with the current prices. It expires after 15 minutes.
+3. Save the order as `PENDING` with the current prices. A bank transfer order expires after 15 minutes.
 4. Save an `ORDER_CREATED` event in `outbox_events`.
 
 After the commit, the ordered items are removed from the cart. A user can have at most 3 unpaid orders.
+
+## How payment works
+
+An order leaves `PENDING` only once. Every change locks the order first, so when a payment and the
+expiry happen at the same moment, only one of them wins.
+
+| Method | `PAID` when | `CANCELLED` when |
+|---|---|---|
+| `BANK_TRANSFER` | The webhook reports the exact amount | 15 minutes passed, checked every 10 seconds |
+| `COD` | An admin confirms the cash | An admin cancels it |
+
+Cancelling an order returns its stock.
+
+The webhook checks the HMAC signature first. Then:
+
+| Money that arrives | Result |
+|---|---|
+| Exact amount for a `PENDING` order | Payment `PAID`, order `PAID`, `ORDER_PAID` event |
+| Wrong amount, paid twice, order cancelled or unknown | Payment `REFUND_REQUIRED`, the order does not change |
+| The same transaction again | Ignored |
+
+Refunds are only marked. Sending the money back is manual.
+
+### Payment gateways
+
+Each gateway is one class that implements `PaymentGateway`. `PAYMENT_PROVIDER` chooses which one runs.
+
+- `simulator`: no real money. Any logged-in user can mark an order as paid, so never use it in production.
+- `sepay`: shows a VietQR code. Set `SEPAY_BANK` and `SEPAY_ACCOUNT`, then create a SePay webhook to
+  `https://<your-domain>/payments/webhook` with HMAC-SHA256 and put its key in `PAYMENT_WEBHOOK_SECRET`.
+  It is tested with sample data from the SePay docs, not with a real account.
 
 ## Run the tests
 

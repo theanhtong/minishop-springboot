@@ -1,0 +1,19 @@
+$kind: http-request
+url: "{{baseUrl}}/orders"
+method: POST
+headers:
+  Idempotency-Key: "{{$guid}}"
+body:
+  type: json
+  content: |-
+    {
+      "paymentMethod": "COD"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+      pm.collectionVariables.set('codOrderId', pm.response.json().id);
+      pm.test('Never expires', () => pm.expect(pm.response.json().expiresAt).to.eql(null));
+    language: text/javascript
+order: 8000
