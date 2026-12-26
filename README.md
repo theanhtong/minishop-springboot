@@ -9,7 +9,7 @@ without overselling or losing anything.
 
 ## Status
 
-Work in progress. Users can register, log in and log out. There are no shop features yet.
+Work in progress. Users can register, log in and see products. Admins can manage products. There are no orders yet.
 
 ## Tech stack
 
@@ -67,6 +67,11 @@ docker compose up -d
 | POST | `/auth/refresh` | Refresh token | Get a new access token |
 | POST | `/auth/logout` | Refresh token | Delete the refresh token |
 | GET | `/users/me` | Logged in | My profile |
+| GET | `/products?page=0&size=20` | Public | List products |
+| GET | `/products/{id}` | Public | One product, cached in Redis for 5 minutes |
+| POST | `/admin/products` | Admin | Add a product with no stock |
+| PUT | `/admin/products/{id}` | Admin | Change the name and price |
+| POST | `/admin/products/{id}/stock` | Admin | Add stock |
 
 Send the access token in the `Authorization: Bearer <token>` header.
 The only admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the app starts.

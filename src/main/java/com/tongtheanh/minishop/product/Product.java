@@ -38,4 +38,9 @@ public class Product {
         this.price = price;
         this.stock = stock;
     }
+
+    public void update(String name, long price) {
+        this.name = name;
+        this.price = price;
+    }
 }

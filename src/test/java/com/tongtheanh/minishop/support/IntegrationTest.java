@@ -1,5 +1,8 @@
 package com.tongtheanh.minishop.support;
 
+import com.tongtheanh.minishop.auth.TokenService;
+import com.tongtheanh.minishop.user.User;
+import com.tongtheanh.minishop.user.UserRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -9,6 +12,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -26,12 +30,32 @@ import org.springframework.test.web.servlet.MockMvc;
 @Import(ContainersTestConfig.class)
 public abstract class IntegrationTest {
 
+    private static final AtomicInteger COUNTER = new AtomicInteger();
+
     @Autowired
     protected MockMvc mvc;
     @Autowired
     protected JdbcTemplate jdbc;
     @Autowired
     protected StringRedisTemplate redis;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private TokenService tokenService;
+
+    // Every test creates its own users, so tests do not affect each other.
+    protected User newCustomer() {
+        String email = "customer_" + COUNTER.incrementAndGet() + "@example.com";
+        return userRepository.save(new User(email, "not-a-real-hash", "Test User"));
+    }
+
+    protected User admin() {
+        return userRepository.findByEmail("admin@example.com").orElseThrow();
+    }
+
+    protected String bearer(User user) {
+        return "Bearer " + tokenService.createAccessToken(user);
+    }
 
     // Runs all tasks at the same moment and returns the errors they threw.
     protected List<Throwable> runTogether(List<Callable<?>> tasks) throws Exception {
