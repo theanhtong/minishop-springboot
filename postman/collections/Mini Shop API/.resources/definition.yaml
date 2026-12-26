@@ -1,0 +1,16 @@
+$kind: collection
+description: ""
+variables:
+  baseUrl: http://localhost:8082
+  accessToken: ""
+  refreshToken: ""
+  adminToken: ""
+  productId: ""
+  productPrice: ""
+  newProductId: ""
+auth:
+  - id: e6aff19f-9a79-416c-84b5-aea74ecaf03e
+    type: bearer
+    name: bearer auth
+    credentials:
+      token: "{{accessToken}}"

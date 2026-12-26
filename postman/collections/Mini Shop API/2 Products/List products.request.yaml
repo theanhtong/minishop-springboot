@@ -1,0 +1,18 @@
+$kind: http-request
+url: "{{baseUrl}}/products?page=0&size=100"
+method: GET
+queryParams:
+  page: "0"
+  size: "100"
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+      const product = pm.response.json().items.find(p => p.stock >= 10);
+      pm.test('Has a product to buy', () => pm.expect(product).to.be.an('object'));
+      pm.collectionVariables.set('productId', product.id);
+      pm.collectionVariables.set('productPrice', product.price);
+    language: text/javascript
+order: 1000

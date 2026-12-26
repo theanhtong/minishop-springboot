@@ -1,0 +1,20 @@
+$kind: http-request
+url: "{{baseUrl}}/auth/register"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "email": "user{{$timestamp}}@example.com",
+      "password": "password123",
+      "fullName": "New User"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+      pm.test('New users are customers', () => pm.expect(pm.response.json().role).to.eql('CUSTOMER'));
+    language: text/javascript
+order: 1000

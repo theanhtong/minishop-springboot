@@ -9,7 +9,7 @@ without overselling or losing anything.
 
 ## Status
 
-Work in progress. Users can register, log in and see products. Admins can manage products. There are no orders yet.
+Work in progress. Users can register, log in, see products and fill a cart. Admins can manage products. There are no orders yet.
 
 ## Tech stack
 
@@ -58,6 +58,33 @@ docker compose up -d
 ./mvnw spring-boot:run
 ```
 
+## Demo data
+
+Start the app with the `demo` profile to create users and products to try.
+It is safe to start it more than once.
+
+```bash
+./mvnw spring-boot:run "-Dspring-boot.run.profiles=demo"
+```
+
+If the app runs in Docker, add `SPRING_PROFILES_ACTIVE=demo` to `.env` before you start it.
+
+| Email | Password | Role |
+|---|---|---|
+| `alice@example.com` | `password123` | Customer |
+| `bob@example.com` | `password123` | Customer |
+| `manager@example.com` | `password123` | Admin |
+
+Never use this profile in production, because everyone can read these passwords.
+
+## Try it with Postman
+
+The `postman/collections/Mini Shop API` folder has a request for every endpoint, with tests.
+
+1. Start the app with the [demo data](#demo-data).
+2. Open this project folder in Postman 12.
+3. Run the whole collection, or run both login requests first. They save the tokens for the other requests.
+
 ## API
 
 | Method | Path | Access | Description |
@@ -69,6 +96,9 @@ docker compose up -d
 | GET | `/users/me` | Logged in | My profile |
 | GET | `/products?page=0&size=20` | Public | List products |
 | GET | `/products/{id}` | Public | One product, cached in Redis for 5 minutes |
+| GET | `/cart` | Logged in | My cart with the current prices |
+| PUT | `/cart/items/{productId}` | Logged in | Add an item or change its quantity |
+| DELETE | `/cart/items/{productId}` | Logged in | Remove an item |
 | POST | `/admin/products` | Admin | Add a product with no stock |
 | PUT | `/admin/products/{id}` | Admin | Change the name and price |
 | POST | `/admin/products/{id}/stock` | Admin | Add stock |

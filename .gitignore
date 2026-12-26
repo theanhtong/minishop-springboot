@@ -34,3 +34,8 @@ build/
 
 ### Env / secrets ###
 .env
+
+### Postman: personal settings and values ###
+.postman/
+postman/environments/
+postman/globals/

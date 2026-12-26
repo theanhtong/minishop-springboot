@@ -1,0 +1,18 @@
+$kind: http-request
+url: "{{baseUrl}}/auth/register"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "email": "ALICE@example.com",
+      "password": "password123",
+      "fullName": "Alice"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: pm.test('Status is 409', () => pm.response.to.have.status(409));
+    language: text/javascript
+order: 3000

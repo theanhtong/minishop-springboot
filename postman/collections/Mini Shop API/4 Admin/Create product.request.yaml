@@ -1,0 +1,22 @@
+$kind: http-request
+url: "{{baseUrl}}/admin/products"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "name": "Postman product",
+      "price": 100000
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 201', () => pm.response.to.have.status(201));
+      pm.collectionVariables.set('newProductId', pm.response.json().id);
+      pm.test('Starts with no stock', () => pm.expect(pm.response.json().stock).to.eql(0));
+    language: text/javascript
+order: 1000

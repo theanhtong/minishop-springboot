@@ -1,0 +1,20 @@
+$kind: http-request
+url: "{{baseUrl}}/admin/products/{{newProductId}}/stock"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "quantity": 50
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+      pm.test('Stock is 50 or more', () => pm.expect(pm.response.json().stock).to.be.at.least(50));
+    language: text/javascript
+order: 2000
