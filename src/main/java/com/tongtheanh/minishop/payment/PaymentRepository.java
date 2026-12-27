@@ -16,4 +16,9 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     int insertOnce(@Param("orderId") Long orderId, @Param("provider") String provider,
                    @Param("transactionId") String transactionId, @Param("amount") long amount,
                    @Param("status") String status);
+
+    @Modifying
+    @Query(value = "UPDATE payments SET status = 'REFUND_REQUIRED' WHERE order_id = :orderId AND status = 'PAID'",
+            nativeQuery = true)
+    int markForRefund(@Param("orderId") Long orderId);
 }

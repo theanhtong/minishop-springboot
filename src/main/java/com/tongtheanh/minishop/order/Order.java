@@ -3,6 +3,7 @@ package com.tongtheanh.minishop.order;
 import com.tongtheanh.minishop.product.Product;
 import com.tongtheanh.minishop.user.User;
 import jakarta.persistence.CascadeType;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -43,6 +44,9 @@ public class Order {
     @Enumerated(EnumType.STRING)
     private PaymentMethod paymentMethod;
 
+    @Embedded
+    private Recipient recipient;
+
     private long totalAmount = 0;
 
     private UUID idempotencyKey;
@@ -55,10 +59,12 @@ public class Order {
     @OrderBy("id")
     private List<OrderItem> items = new ArrayList<>();
 
-    public Order(User user, UUID idempotencyKey, PaymentMethod paymentMethod, Instant expiresAt) {
+    public Order(User user, UUID idempotencyKey, PaymentMethod paymentMethod, Recipient recipient,
+                 Instant expiresAt) {
         this.user = user;
         this.idempotencyKey = idempotencyKey;
         this.paymentMethod = paymentMethod;
+        this.recipient = recipient;
         this.expiresAt = expiresAt;
     }
 
@@ -67,18 +73,17 @@ public class Order {
     }
 
     public void markPaid() {
-        leavePending(OrderStatus.PAID);
-    }
-
-    public void cancel() {
-        leavePending(OrderStatus.CANCELLED);
-    }
-
-    private void leavePending(OrderStatus next) {
         if (!isPending()) {
             throw new IllegalStateException("Order " + id + " is already " + status);
         }
-        status = next;
+        status = OrderStatus.PAID;
+    }
+
+    public void cancel() {
+        if (status == OrderStatus.CANCELLED) {
+            throw new IllegalStateException("Order " + id + " is already cancelled");
+        }
+        status = OrderStatus.CANCELLED;
     }
 
     public void addItem(Product product, int quantity) {

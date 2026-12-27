@@ -7,7 +7,11 @@ import com.tongtheanh.minishop.event.EventType;
 import com.tongtheanh.minishop.event.OutboxService;
 import com.tongtheanh.minishop.order.dto.OrderResponse;
 import com.tongtheanh.minishop.order.dto.OrderSummaryResponse;
+import com.tongtheanh.minishop.payment.PaymentService;
 import com.tongtheanh.minishop.product.ProductService;
+import com.tongtheanh.minishop.shipment.Shipment;
+import com.tongtheanh.minishop.shipment.ShipmentRepository;
+import com.tongtheanh.minishop.shipment.ShipmentStatus;
 import com.tongtheanh.minishop.user.User;
 import com.tongtheanh.minishop.user.UserRepository;
 import java.time.Duration;
@@ -34,12 +38,15 @@ public class OrderService {
     private final ProductService productService;
     private final CartService cartService;
     private final OutboxService outboxService;
+    private final PaymentService paymentService;
+    private final ShipmentRepository shipmentRepository;
     private final ApplicationEventPublisher events;
     private final Duration orderTtl;
     private final int maxPendingOrders;
 
     public OrderService(OrderRepository orderRepository, UserRepository userRepository,
                         ProductService productService, CartService cartService, OutboxService outboxService,
+                        PaymentService paymentService, ShipmentRepository shipmentRepository,
                         ApplicationEventPublisher events, @Value("${app.order-ttl}") Duration orderTtl,
                         @Value("${app.max-pending-orders}") int maxPendingOrders) {
         this.orderRepository = orderRepository;
@@ -47,20 +54,23 @@ public class OrderService {
         this.productService = productService;
         this.cartService = cartService;
         this.outboxService = outboxService;
+        this.paymentService = paymentService;
+        this.shipmentRepository = shipmentRepository;
         this.events = events;
         this.orderTtl = orderTtl;
         this.maxPendingOrders = maxPendingOrders;
     }
 
     @Transactional
-    public OrderResponse placeOrder(Long userId, UUID idempotencyKey, PaymentMethod paymentMethod) {
+    public OrderResponse placeOrder(Long userId, UUID idempotencyKey, PaymentMethod paymentMethod,
+                                    Recipient recipient) {
         // Orders of the same user run one after another, so the two checks below are safe.
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
 
         Optional<Order> existing = orderRepository.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
         if (existing.isPresent()) {
-            return OrderResponse.from(existing.get());
+            return OrderResponse.from(existing.get(), findShipment(existing.get()));
         }
         if (orderRepository.countByUserIdAndStatus(userId, OrderStatus.PENDING) >= maxPendingOrders) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -74,14 +84,16 @@ public class OrderService {
         }
         // Cash is paid on delivery, so those orders never expire.
         Instant expiresAt = paymentMethod == PaymentMethod.COD ? null : Instant.now().plus(orderTtl);
-        Order order = new Order(user, idempotencyKey, paymentMethod, expiresAt);
+        Order order = new Order(user, idempotencyKey, paymentMethod, recipient, expiresAt);
         quantities.forEach((productId, quantity) ->
                 order.addItem(productService.takeStock(productId, quantity), quantity));
         orderRepository.save(order);
+        Shipment shipment = paymentMethod == PaymentMethod.COD
+                ? shipmentRepository.save(new Shipment(order)) : null;
         outboxService.save(order, EventType.ORDER_CREATED);
 
         events.publishEvent(new CartOrderedEvent(userId, quantities.keySet()));
-        return OrderResponse.from(order);
+        return OrderResponse.from(order, shipment);
     }
 
     @Transactional
@@ -95,25 +107,48 @@ public class OrderService {
     }
 
     @Transactional
-    public OrderResponse cancelCodOrder(Long orderId) {
+    public OrderResponse cancelMyOrder(Long userId, Long orderId) {
         Order order = findForUpdate(orderId);
-        if (!order.isPending() || order.getPaymentMethod() != PaymentMethod.COD) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only pending COD orders can be cancelled");
+        if (!order.getUser().getId().equals(userId)) {
+            throw notFound();
         }
-        cancel(order);
-        return OrderResponse.from(order);
+        return cancel(order);
     }
 
-    private void cancel(Order order) {
+    @Transactional
+    public OrderResponse cancelOrder(Long orderId) {
+        return cancel(findForUpdate(orderId));
+    }
+
+    // The goods have not left yet, so all the stock comes back at once.
+    private OrderResponse cancel(Order order) {
+        Shipment shipment = findShipment(order);
+        boolean notShipped = shipment == null || shipment.getStatus() == ShipmentStatus.PREPARING;
+        if (order.getStatus() == OrderStatus.CANCELLED || !notShipped) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This order can no longer be cancelled");
+        }
         order.cancel();
+        if (shipment != null) {
+            shipment.cancel();
+        }
+        paymentService.markForRefund(order);
         order.getItems().stream()
                 .sorted(Comparator.comparing(item -> item.getProduct().getId()))
                 .forEach(item -> productService.addStock(item.getProduct().getId(), item.getQuantity()));
+        return OrderResponse.from(order, shipment);
     }
 
     private Order findForUpdate(Long orderId) {
-        return orderRepository.findByIdForUpdate(orderId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+        return orderRepository.findByIdForUpdate(orderId).orElseThrow(OrderService::notFound);
+    }
+
+    // Null while a bank transfer order is not paid.
+    private Shipment findShipment(Order order) {
+        return shipmentRepository.findByOrderId(order.getId()).orElse(null);
+    }
+
+    private static ResponseStatusException notFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found");
     }
 
     public PageResponse<OrderSummaryResponse> getOrders(Long userId, int page, int size) {
@@ -124,7 +159,7 @@ public class OrderService {
 
     public OrderResponse getOrder(Long userId, Long orderId) {
         return orderRepository.findByIdAndUserId(orderId, userId)
-                .map(OrderResponse::from)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+                .map(order -> OrderResponse.from(order, findShipment(order)))
+                .orElseThrow(OrderService::notFound);
     }
 }

@@ -1,0 +1,26 @@
+$kind: http-request
+url: "{{baseUrl}}/admin/orders/{{orderId}}/returned"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        {
+          "productId": {{newProductId}},
+          "goodQuantity": 1
+        }
+      ]
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200', () => pm.response.to.have.status(200));
+      pm.test('Order is CANCELLED', () => pm.expect(pm.response.json().status).to.eql('CANCELLED'));
+      pm.test('Shipment is RETURNED', () => pm.expect(pm.response.json().shipment.status).to.eql('RETURNED'));
+    language: text/javascript
+order: 4000

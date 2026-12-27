@@ -34,7 +34,8 @@ public class OrderController {
     public OrderResponse placeOrder(@AuthenticationPrincipal Jwt jwt,
                                     @RequestHeader("Idempotency-Key") UUID idempotencyKey,
                                     @Valid @RequestBody PlaceOrderRequest request) {
-        return orderService.placeOrder(Long.valueOf(jwt.getSubject()), idempotencyKey, request.paymentMethod());
+        return orderService.placeOrder(Long.valueOf(jwt.getSubject()), idempotencyKey,
+                request.paymentMethod(), request.recipient());
     }
 
     @GetMapping
@@ -48,5 +49,10 @@ public class OrderController {
     @GetMapping("/{id}")
     public OrderResponse getOrder(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         return orderService.getOrder(Long.valueOf(jwt.getSubject()), id);
+    }
+
+    @PostMapping("/{id}/cancel")
+    public OrderResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+        return orderService.cancelMyOrder(Long.valueOf(jwt.getSubject()), id);
     }
 }

@@ -5,16 +5,18 @@ import com.tongtheanh.minishop.event.OutboxService;
 import com.tongtheanh.minishop.order.Order;
 import com.tongtheanh.minishop.order.OrderRepository;
 import com.tongtheanh.minishop.order.PaymentMethod;
-import com.tongtheanh.minishop.order.dto.OrderResponse;
 import com.tongtheanh.minishop.payment.gateway.PaymentGateway;
 import com.tongtheanh.minishop.payment.gateway.PaymentInfo;
 import com.tongtheanh.minishop.payment.gateway.PaymentNotification;
+import com.tongtheanh.minishop.shipment.Shipment;
+import com.tongtheanh.minishop.shipment.ShipmentRepository;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -27,6 +29,7 @@ public class PaymentService {
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
     private final OutboxService outboxService;
+    private final ShipmentRepository shipmentRepository;
 
     public PaymentInfo getPaymentInfo(Long userId, Long orderId) {
         Order order = orderRepository.findByIdAndUserId(orderId, userId)
@@ -58,21 +61,22 @@ public class PaymentService {
         }
         if (paysTheOrder) {
             markPaid(order);
+            shipmentRepository.save(new Shipment(order));
         } else {
             log.warn("Transaction {} needs a refund", notification.transactionId());
         }
     }
 
-    @Transactional
-    public OrderResponse confirmCash(Long orderId) {
-        Order order = orderRepository.findByIdForUpdate(orderId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
-        if (!order.isPending() || order.getPaymentMethod() != PaymentMethod.COD) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only pending COD orders can be confirmed");
-        }
-        save(order, null, "COD-" + orderId, order.getTotalAmount(), PaymentStatus.PAID);
+    // Cash does not come through a provider.
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void receiveCash(Order order) {
+        save(order, null, "COD-" + order.getId(), order.getTotalAmount(), PaymentStatus.PAID);
         markPaid(order);
-        return OrderResponse.from(order);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void markForRefund(Order order) {
+        paymentRepository.markForRefund(order.getId());
     }
 
     private void markPaid(Order order) {

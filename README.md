@@ -9,7 +9,7 @@ without overselling or losing anything.
 
 ## Status
 
-Work in progress. Users can register, log in, see products, fill a cart, place an order and pay for it. Admins can manage products and cash on delivery orders. Events are saved but not sent yet.
+Work in progress. Users can register, log in, see products, fill a cart, place an order and pay for it. Admins can manage products and deliver orders. Events are saved but not sent yet.
 
 ## Tech stack
 
@@ -22,8 +22,9 @@ Docker, JUnit, Testcontainers
 |---|---|
 | `users` | Customers and admins |
 | `products` | Name, price, stock and sold count |
-| `orders` | Status, payment method, total, expiry time and idempotency key |
+| `orders` | Status, payment method, recipient, total, expiry time and idempotency key |
 | `order_items` | Quantity and the price at the time of the order |
+| `shipments` | Where the goods of an order are |
 | `payments` | Money that arrived, including money that needs a refund |
 | `outbox_events` | Events that wait to be sent |
 | `processed_events` | Events that were already handled |
@@ -102,21 +103,25 @@ The `postman/collections/Mini Shop API` folder has a request for every endpoint,
 | POST | `/orders` | Logged in | Order everything in my cart |
 | GET | `/orders?page=0&size=20` | Logged in | My orders, newest first |
 | GET | `/orders/{id}` | Logged in | One of my orders with its items |
+| POST | `/orders/{id}/cancel` | Logged in | Cancel my order before it is shipped |
 | GET | `/orders/{id}/payment` | Logged in | How to pay: amount, transfer content and QR code |
 | POST | `/payments/webhook` | Signature | The payment gateway reports money here |
 | POST | `/simulator/transfers` | Logged in | Pretend to pay. Only with `PAYMENT_PROVIDER=simulator` |
 | POST | `/admin/products` | Admin | Add a product with no stock |
 | PUT | `/admin/products/{id}` | Admin | Change the name and price |
 | POST | `/admin/products/{id}/stock` | Admin | Add stock |
-| POST | `/admin/orders/{id}/confirm-cash` | Admin | The customer paid cash for a COD order |
-| POST | `/admin/orders/{id}/cancel` | Admin | Cancel a COD order and return its stock |
+| POST | `/admin/orders/{id}/cancel` | Admin | Cancel any order before it is shipped |
+| POST | `/admin/orders/{id}/ship` | Admin | The goods left the warehouse |
+| POST | `/admin/orders/{id}/delivered` | Admin | The customer has the goods. A COD order becomes `PAID` |
+| POST | `/admin/orders/{id}/delivery-failed` | Admin | The goods are on the way back |
+| POST | `/admin/orders/{id}/returned` | Admin | The goods are back. Say how many can be sold again |
 
 Send the access token in the `Authorization: Bearer <token>` header.
 The only admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the app starts.
 
 ## How placing an order works
 
-`POST /orders` needs a `paymentMethod` (`BANK_TRANSFER` or `COD`) and an `Idempotency-Key` header with a UUID. Sending the same key again returns the same order.
+`POST /orders` needs a `paymentMethod` (`BANK_TRANSFER` or `COD`), a `recipient` and an `Idempotency-Key` header with a UUID. Sending the same key again returns the same order.
 
 Everything happens in one transaction, so it all succeeds or nothing changes:
 
@@ -130,15 +135,13 @@ After the commit, the ordered items are removed from the cart. A user can have a
 
 ## How payment works
 
-An order leaves `PENDING` only once. Every change locks the order first, so when a payment and the
-expiry happen at the same moment, only one of them wins.
+An order can be paid only while it is `PENDING`. Every change locks the order first, so when a payment
+and the expiry happen at the same moment, only one of them wins.
 
-| Method | `PAID` when | `CANCELLED` when |
+| Method | `PAID` when | Expires |
 |---|---|---|
-| `BANK_TRANSFER` | The webhook reports the exact amount | 15 minutes passed, checked every 10 seconds |
-| `COD` | An admin confirms the cash | An admin cancels it |
-
-Cancelling an order returns its stock.
+| `BANK_TRANSFER` | The webhook reports the exact amount | After 15 minutes, checked every 10 seconds |
+| `COD` | The goods are delivered | Never |
 
 The webhook checks the HMAC signature first. Then:
 
@@ -158,6 +161,36 @@ Each gateway is one class that implements `PaymentGateway`. `PAYMENT_PROVIDER` c
 - `sepay`: shows a VietQR code. Set `SEPAY_BANK` and `SEPAY_ACCOUNT`, then create a SePay webhook to
   `https://<your-domain>/payments/webhook` with HMAC-SHA256 and put its key in `PAYMENT_WEBHOOK_SECRET`.
   It is tested with sample data from the SePay docs, not with a real account.
+
+## How delivery and stock work
+
+The order status is about the money. The shipment status is about the goods.
+
+```text
+PREPARING --> SHIPPING --> DELIVERED
+    |             |
+    |             +--> RETURNING --> RETURNED
+    +--> CANCELLED
+```
+
+A `COD` order gets a shipment at once. A `BANK_TRANSFER` order gets one after the payment.
+
+Stock is taken when the order is placed. It comes back only when the goods are really in the warehouse:
+
+| What happens | Stock | Money that was paid |
+|---|---|---|
+| Expired, or cancelled before shipping | All of it comes back at once | `REFUND_REQUIRED` |
+| Delivery failed, goods on the way back | Does not change yet | Does not change yet |
+| Goods returned | Only the good items come back | `REFUND_REQUIRED` |
+
+A shipped order cannot be cancelled. Returns after a delivery are not supported.
+
+### Delivery simulator
+
+With `SHIPMENT_SIMULATOR_ENABLED=true`, a job plays the delivery company. An order ships after 1 minute
+and arrives 1 minute later. About 20% of the deliveries fail and go to `RETURNING`.
+Then an admin checks the goods and calls `returned`. Never use it in production,
+because it marks `COD` orders as paid.
 
 ## Run the tests
 

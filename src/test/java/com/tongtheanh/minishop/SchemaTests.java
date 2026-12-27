@@ -12,6 +12,8 @@ import com.tongtheanh.minishop.payment.Payment;
 import com.tongtheanh.minishop.payment.PaymentProvider;
 import com.tongtheanh.minishop.payment.PaymentStatus;
 import com.tongtheanh.minishop.product.Product;
+import com.tongtheanh.minishop.shipment.Shipment;
+import com.tongtheanh.minishop.shipment.ShipmentStatus;
 import com.tongtheanh.minishop.support.IntegrationTest;
 import com.tongtheanh.minishop.user.User;
 import jakarta.persistence.EntityManager;
@@ -37,12 +39,14 @@ class SchemaTests extends IntegrationTest {
         em.persist(user);
         em.persist(shirt);
         em.persist(hat);
-        Order order = new Order(user, UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, Instant.now().plusSeconds(900));
+        Order order = new Order(user, UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, RECIPIENT, Instant.now().plusSeconds(900));
         order.addItem(shirt, 2);
         order.addItem(hat, 1);
         em.persist(order);
         Payment payment = new Payment(order, PaymentProvider.SIMULATOR, "GD-entity", 450_000, PaymentStatus.PAID);
         em.persist(payment);
+        Shipment shipment = new Shipment(order);
+        em.persist(shipment);
         OutboxEvent event = new OutboxEvent(order, EventType.ORDER_CREATED, "{\"orderId\": 1}");
         em.persist(event);
         ProcessedEvent processed = new ProcessedEvent("email", 1);
@@ -55,6 +59,8 @@ class SchemaTests extends IntegrationTest {
         assertThat(savedOrder.getItems()).hasSize(2);
         assertThat(savedOrder.getUser().getEmail()).isEqualTo("an@example.com");
         assertThat(em.find(Product.class, shirt.getId()).getStock()).isEqualTo(10);
+        assertThat(savedOrder.getRecipient()).isEqualTo(RECIPIENT);
+        assertThat(em.find(Shipment.class, shipment.getId()).getStatus()).isEqualTo(ShipmentStatus.PREPARING);
         assertThat(em.find(Payment.class, payment.getId()).getStatus()).isEqualTo(PaymentStatus.PAID);
         assertThat(em.find(OutboxEvent.class, event.getId()).getPayload()).isEqualTo("{\"orderId\": 1}");
         assertThat(em.find(ProcessedEvent.class, processed.getId())).isNotNull();
@@ -105,8 +111,9 @@ class SchemaTests extends IntegrationTest {
     @Test
     void onlyCodOrdersHaveNoExpiryTime() {
         String sql = """
-                insert into orders (user_id, total_amount, idempotency_key, payment_method, expires_at)
-                values (?, 1000, gen_random_uuid(), ?, null)""";
+                insert into orders (user_id, total_amount, idempotency_key, payment_method, expires_at,
+                                    recipient_name, recipient_phone, recipient_address)
+                values (?, 1000, gen_random_uuid(), ?, null, 'An', '0901234567', 'Ha Noi')""";
         long user = newUser("cod@example.com");
 
         assertThat(jdbc.update(sql, user, "COD")).isEqualTo(1);
@@ -129,8 +136,9 @@ class SchemaTests extends IntegrationTest {
 
     private long newOrder(long userId, UUID key) {
         return insert("""
-                insert into orders (user_id, total_amount, idempotency_key, expires_at)
-                values (?, 200000, ?, now() + interval '15 minutes') returning id""", userId, key);
+                insert into orders (user_id, total_amount, idempotency_key, expires_at,
+                                    recipient_name, recipient_phone, recipient_address)
+                values (?, 200000, ?, now() + interval '15 minutes', 'An', '0901234567', 'Ha Noi') returning id""", userId, key);
     }
 
     private long newPayment(Long orderId, String transactionId, String status) {

@@ -213,47 +213,6 @@ class PaymentTests extends IntegrationTest {
     }
 
     @Test
-    void adminConfirmsCashOnDelivery() throws Exception {
-        Long order = newOrder(PaymentMethod.COD);
-        expiryJob.cancelExpiredOrders();
-        assertThat(orderStatus(order)).isEqualTo("PENDING");
-
-        adminPost(order, "confirm-cash").andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("PAID"))
-                .andExpect(jsonPath("$.expiresAt").isEmpty());
-        adminPost(order, "confirm-cash").andExpect(status().isConflict());
-        adminPost(order, "cancel").andExpect(status().isConflict());
-
-        assertThat(payments(order)).containsExactly("PAID");
-        assertThat(jdbc.queryForObject("select provider from payments where order_id = ?", String.class, order))
-                .isNull();
-        assertThat(paidEvents(order)).isEqualTo(1);
-        assertThat(stock()).isEqualTo(8);
-    }
-
-    @Test
-    void adminCancelsCashOnDelivery() throws Exception {
-        Long order = newOrder(PaymentMethod.COD);
-
-        adminPost(order, "cancel").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
-        adminPost(order, "cancel").andExpect(status().isConflict());
-
-        assertThat(stock()).isEqualTo(10);
-    }
-
-    @Test
-    void adminActionsAreOnlyForAdminsAndCodOrders() throws Exception {
-        Long order = newOrder(PaymentMethod.BANK_TRANSFER);
-
-        adminPost(order, "confirm-cash").andExpect(status().isConflict());
-        adminPost(order, "cancel").andExpect(status().isConflict());
-        adminPost(999_999L, "cancel").andExpect(status().isNotFound());
-        mvc.perform(post("/admin/orders/" + order + "/confirm-cash")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(customer)))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
     void aBankTransferForACodOrderNeedsARefund() throws Exception {
         Long order = newOrder(PaymentMethod.COD);
 
@@ -277,7 +236,7 @@ class PaymentTests extends IntegrationTest {
 
     private Long newOrder(PaymentMethod method) {
         cartService.setItem(customer.getId(), product, 2);
-        return orderService.placeOrder(customer.getId(), UUID.randomUUID(), method).id();
+        return orderService.placeOrder(customer.getId(), UUID.randomUUID(), method, RECIPIENT).id();
     }
 
     private void expire(Long order) {
@@ -296,11 +255,6 @@ class PaymentTests extends IntegrationTest {
     private ResultActions send(byte[] body, String signature) throws Exception {
         return mvc.perform(post("/payments/webhook").contentType(MediaType.APPLICATION_JSON)
                 .header(SimulatorGateway.SIGNATURE_HEADER, signature).content(body));
-    }
-
-    private ResultActions adminPost(Long order, String action) throws Exception {
-        return mvc.perform(post("/admin/orders/" + order + "/" + action)
-                .header(HttpHeaders.AUTHORIZATION, bearer(admin())));
     }
 
     private ResultActions paymentInfo(User user, Long order) throws Exception {

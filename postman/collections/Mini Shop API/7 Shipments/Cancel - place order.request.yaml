@@ -7,7 +7,12 @@ body:
   type: json
   content: |-
     {
-      "paymentMethod": "COD"
+      "paymentMethod": "COD",
+      "recipient": {
+        "name": "Alice",
+        "phone": "0901234567",
+        "address": "1 Test Street, Ha Noi"
+      }
     }
 scripts:
   - type: afterResponse
@@ -16,4 +21,4 @@ scripts:
       pm.collectionVariables.set('codOrderId', pm.response.json().id);
       pm.test('Never expires', () => pm.expect(pm.response.json().expiresAt).to.eql(null));
     language: text/javascript
-order: 8000
+order: 10000

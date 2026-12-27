@@ -56,7 +56,7 @@ class SepayTests extends IntegrationTest {
         customer = newCustomer();
         Long product = productRepository.save(new Product("Mouse", 250_000, 10)).getId();
         cartService.setItem(customer.getId(), product, 1);
-        order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER).id();
+        order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, RECIPIENT).id();
     }
 
     @Test

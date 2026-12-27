@@ -5,7 +5,12 @@ body:
   type: json
   content: |-
     {
-      "paymentMethod": "BANK_TRANSFER"
+      "paymentMethod": "BANK_TRANSFER",
+      "recipient": {
+        "name": "Alice",
+        "phone": "0901234567",
+        "address": "1 Test Street, Ha Noi"
+      }
     }
 scripts:
   - type: afterResponse

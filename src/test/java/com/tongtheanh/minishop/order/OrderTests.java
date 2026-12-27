@@ -30,6 +30,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 class OrderTests extends IntegrationTest {
 
+    private static final String BODY = """
+            {"paymentMethod": "BANK_TRANSFER",
+             "recipient": {"name": "An", "phone": "0901234567", "address": "Ha Noi"}}""";
+
     @Autowired
     private OrderService orderService;
     @Autowired
@@ -57,7 +61,8 @@ class OrderTests extends IntegrationTest {
                 .andExpect(jsonPath("$.totalAmount").value(620_000))
                 .andExpect(jsonPath("$.items.length()").value(2))
                 .andExpect(jsonPath("$.items[0].productId").value(mouse))
-                .andExpect(jsonPath("$.items[0].subtotal").value(500_000));
+                .andExpect(jsonPath("$.items[0].subtotal").value(500_000))
+                .andExpect(jsonPath("$.recipient.address").value("Ha Noi"));
 
         assertThat(stock(mouse)).isEqualTo(8);
         assertThat(stock(cable)).isEqualTo(4);
@@ -68,7 +73,7 @@ class OrderTests extends IntegrationTest {
     void expiresFifteenMinutesAfterTheOrder() {
         addToCart(customer, newProduct(1000, 1), 1);
 
-        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER);
+        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, RECIPIENT);
 
         assertThat(Duration.between(order.createdAt(), order.expiresAt()))
                 .isCloseTo(Duration.ofMinutes(15), Duration.ofSeconds(5));
@@ -79,7 +84,7 @@ class OrderTests extends IntegrationTest {
         Long mouse = newProduct(250_000, 10);
         addToCart(customer, mouse, 2);
 
-        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER);
+        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, RECIPIENT);
 
         Map<String, Object> event = jdbc.queryForMap("""
                 select type, sent_at, (payload ->> 'orderId')::bigint as order_id,
@@ -96,7 +101,7 @@ class OrderTests extends IntegrationTest {
     void keepsThePriceFromTheTimeOfTheOrder() throws Exception {
         Long mouse = newProduct(250_000, 10);
         addToCart(customer, mouse, 1);
-        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER);
+        OrderResponse order = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, RECIPIENT);
 
         jdbc.update("update products set price = 999000 where id = ?", mouse);
 
@@ -138,32 +143,34 @@ class OrderTests extends IntegrationTest {
     }
 
     @Test
-    void needsLoginAValidKeyAndAPaymentMethod() throws Exception {
-        String body = "{\"paymentMethod\": \"COD\"}";
+    void needsLoginAValidKeyAndAValidBody() throws Exception {
         mvc.perform(post("/orders").header("Idempotency-Key", UUID.randomUUID())
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isUnauthorized());
         mvc.perform(post("/orders").header(HttpHeaders.AUTHORIZATION, bearer(customer))
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/orders").header(HttpHeaders.AUTHORIZATION, bearer(customer))
                         .header("Idempotency-Key", "not-a-uuid")
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/orders").header(HttpHeaders.AUTHORIZATION, bearer(customer))
                         .header("Idempotency-Key", UUID.randomUUID())
-                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"recipient": {"name": " ", "phone": "123", "address": "Ha Noi"}}"""))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors.paymentMethod").exists());
+                .andExpect(jsonPath("$.errors.paymentMethod").exists())
+                .andExpect(jsonPath("$.errors['recipient.name']").exists())
+                .andExpect(jsonPath("$.errors['recipient.phone']").exists());
     }
 
     @Test
     void showsOnlyMyOrders() throws Exception {
         Long mouse = newProduct(1000, 10);
         addToCart(customer, mouse, 1);
-        Long first = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER).id();
+        Long first = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, RECIPIENT).id();
         addToCart(customer, mouse, 1);
-        Long second = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER).id();
+        Long second = orderService.placeOrder(customer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, RECIPIENT).id();
         User other = newCustomer();
 
         mvc.perform(get("/orders").header(HttpHeaders.AUTHORIZATION, bearer(customer)))
@@ -200,9 +207,9 @@ class OrderTests extends IntegrationTest {
         UUID key = UUID.randomUUID();
         addToCart(customer, mouse, 1);
 
-        OrderResponse first = orderService.placeOrder(customer.getId(), key, PaymentMethod.BANK_TRANSFER);
+        OrderResponse first = orderService.placeOrder(customer.getId(), key, PaymentMethod.BANK_TRANSFER, RECIPIENT);
         addToCart(customer, mouse, 1);
-        OrderResponse second = orderService.placeOrder(customer.getId(), key, PaymentMethod.BANK_TRANSFER);
+        OrderResponse second = orderService.placeOrder(customer.getId(), key, PaymentMethod.BANK_TRANSFER, RECIPIENT);
 
         assertThat(second.id()).isEqualTo(first.id());
         assertThat(second.items()).isEqualTo(first.items());
@@ -216,7 +223,7 @@ class OrderTests extends IntegrationTest {
         addToCart(customer, mouse, 1);
         List<Callable<?>> clicks = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
-            clicks.add(() -> orderService.placeOrder(customer.getId(), key, PaymentMethod.BANK_TRANSFER));
+            clicks.add(() -> orderService.placeOrder(customer.getId(), key, PaymentMethod.BANK_TRANSFER, RECIPIENT));
         }
 
         assertThat(runTogether(clicks)).isEmpty();
@@ -232,7 +239,7 @@ class OrderTests extends IntegrationTest {
         for (int i = 0; i < 100; i++) {
             User buyer = newCustomer();
             addToCart(buyer, laptop, 1);
-            buyers.add(() -> orderService.placeOrder(buyer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER));
+            buyers.add(() -> orderService.placeOrder(buyer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, RECIPIENT));
         }
 
         List<Throwable> errors = runTogether(buyers);
@@ -252,7 +259,7 @@ class OrderTests extends IntegrationTest {
             User buyer = newCustomer();
             addToCart(buyer, i % 2 == 0 ? a : b, 1);
             addToCart(buyer, i % 2 == 0 ? b : a, 1);
-            buyers.add(() -> orderService.placeOrder(buyer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER));
+            buyers.add(() -> orderService.placeOrder(buyer.getId(), UUID.randomUUID(), PaymentMethod.BANK_TRANSFER, RECIPIENT));
         }
 
         assertThat(runTogether(buyers)).isEmpty();
@@ -287,7 +294,7 @@ class OrderTests extends IntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, bearer(customer))
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"paymentMethod\": \"BANK_TRANSFER\"}"));
+                .content(BODY));
     }
 
     private ResultActions getOrder(User user, Long id) throws Exception {

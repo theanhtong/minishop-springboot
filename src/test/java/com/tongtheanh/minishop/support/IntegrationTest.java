@@ -1,6 +1,7 @@
 package com.tongtheanh.minishop.support;
 
 import com.tongtheanh.minishop.auth.TokenService;
+import com.tongtheanh.minishop.order.Recipient;
 import com.tongtheanh.minishop.user.User;
 import com.tongtheanh.minishop.user.UserRepository;
 import java.util.ArrayList;
@@ -27,12 +28,15 @@ import org.springframework.test.web.servlet.MockMvc;
         "app.admin.password=admin-secret",
         "app.payment.provider=simulator",
         "app.payment.webhook-secret=test-webhook-secret",
-        // Tests call the job themselves.
-        "app.order-expiry-interval=1h"
+        // Tests call the jobs themselves.
+        "app.order-expiry-interval=1h",
+        "app.shipment-simulator.enabled=false"
 })
 @AutoConfigureMockMvc
 @Import(ContainersTestConfig.class)
 public abstract class IntegrationTest {
+
+    protected static final Recipient RECIPIENT = new Recipient("Test User", "0901234567", "1 Test Street, Ha Noi");
 
     private static final AtomicInteger COUNTER = new AtomicInteger();
 
