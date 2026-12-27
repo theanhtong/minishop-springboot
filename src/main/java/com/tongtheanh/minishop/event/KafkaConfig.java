@@ -1,5 +1,7 @@
 package com.tongtheanh.minishop.event;
 
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import java.time.Duration;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,6 +30,13 @@ public class KafkaConfig {
     @Bean
     NewTopic deadLetters() {
         return TopicBuilder.name(DEAD_LETTER_TOPIC).partitions(PARTITIONS).build();
+    }
+
+    // Grows while Kafka is down, and goes back to 0 when the events are sent.
+    @Bean
+    MeterBinder waitingEvents(OutboxEventRepository outboxEventRepository) {
+        return registry -> Gauge.builder("minishop.outbox.waiting", outboxEventRepository,
+                OutboxEventRepository::countBySentAtIsNull).register(registry);
     }
 
     // Retries with a longer wait each time, then moves the message away so it does not block the others.

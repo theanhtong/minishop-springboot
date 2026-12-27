@@ -24,6 +24,7 @@ import com.tongtheanh.minishop.product.ProductService;
 import com.tongtheanh.minishop.shipment.ShipmentService;
 import com.tongtheanh.minishop.support.IntegrationTest;
 import com.tongtheanh.minishop.user.User;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -81,6 +82,8 @@ class EventTests extends IntegrationTest {
     @Autowired
     private ConsumerFactory<String, String> consumerFactory;
     @Autowired
+    private MeterRegistry metrics;
+    @Autowired
     private OutboxJob outboxJob;
     @Autowired
     private SoldCountConsumer soldCountConsumer;
@@ -125,6 +128,7 @@ class EventTests extends IntegrationTest {
     @Test
     void adminsSeeHowFarEachEventIs() throws Exception {
         Long order = deliveredOrder();
+        assertThat(metrics.get("minishop.outbox.waiting").gauge().value()).isEqualTo(3);
         getEvents().andExpect(jsonPath("$.waiting").value(3))
                 .andExpect(jsonPath("$.events.items[0].type").value("ORDER_DELIVERED"))
                 .andExpect(jsonPath("$.events.items[0].orderId").value(order))

@@ -21,6 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
 @RequiredArgsConstructor
 public class OutboxService {
 
+    private static final List<String> CONSUMERS = List.of(EmailConsumer.GROUP, SoldCountConsumer.GROUP);
+
     private final OutboxEventRepository outboxEventRepository;
     private final ProcessedEventRepository processedEventRepository;
     private final JsonMapper json;
@@ -37,7 +39,8 @@ public class OutboxService {
         Page<OutboxEvent> events = outboxEventRepository.findAll(
                 PageRequest.of(page, size, Sort.by("id").descending()));
         List<Long> ids = events.map(OutboxEvent::getId).toList();
-        Map<Long, Map<String, Instant>> handledBy = processedEventRepository.findByIdEventIdIn(ids).stream()
+        Map<Long, Map<String, Instant>> handledBy = processedEventRepository
+                .findByIdConsumerInAndIdEventIdIn(CONSUMERS, ids).stream()
                 .collect(Collectors.groupingBy(processed -> processed.getId().eventId(),
                         Collectors.toMap(processed -> processed.getId().consumer(), ProcessedEvent::getProcessedAt)));
         return new EventsResponse(outboxEventRepository.countBySentAtIsNull(),

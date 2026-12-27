@@ -1,0 +1,9 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: minishop
+    metrics_path: /actuator/prometheus
+    static_configs:
+      # The app in Docker, or on your machine. One of them is always down.
+      - targets: ["app:8092", "host.docker.internal:8092"]

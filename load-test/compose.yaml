@@ -1,0 +1,46 @@
+# A separate shop for load tests. It has its own data, so the normal database is never touched.
+# Use it from the project folder: docker compose -f compose.yaml -f load-test/compose.yaml ...
+name: minishop-load
+services:
+  postgres:
+    ports: !reset []
+    volumes:
+      - ./load-test/seed.sql:/seed.sql:ro
+
+  redis:
+    ports: !reset []
+
+  kafka:
+    ports: !reset []
+
+  mailpit:
+    ports: !reset []
+
+  app:
+    ports: !reset []
+    # The same limits every time, so the results can be compared.
+    cpus: 2
+    mem_limit: 1g
+    environment:
+      SPRING_PROFILES_ACTIVE: ""
+      PAYMENT_PROVIDER: simulator
+      SHIPMENT_SIMULATOR_ENABLED: "false"
+      # Never send thousands of emails through a real server
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+      MAIL_USERNAME: ""
+      MAIL_PASSWORD: ""
+      MAIL_TLS_REQUIRED: "false"
+    depends_on:
+      - mailpit
+
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [k6]
+    environment:
+      BASE_URL: http://app:8082
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    volumes:
+      - ./load-test:/scripts:ro
+    working_dir: /scripts

@@ -1,99 +1,57 @@
 # Mini Shop
 
 A small online shop: a REST API built with Java and Spring Boot, and a web app built with React.
-The goal is to learn how an order works from start to end: reserve stock, pay, and send events
-without overselling or losing anything.
+I built it to learn how an order works from start to end, without overselling or losing events.
 
 > **Note:** This is a personal learning project, not a real shop.
 > Please do not use it with real money or real user data.
 
-## Status
+## Features
 
-Work in progress. Users can register, log in, see products, fill a cart, place an order and pay for it. Admins can manage products and deliver orders. Customers get emails about their orders.
+- Customers register, fill a cart, order, and pay by bank transfer (QR code) or cash on delivery
+- Admins manage products, stock, orders and deliveries
+- Kafka sends the emails and counts the sold products
+- Grafana shows how the app is doing
 
 ## Tech stack
 
 Java 21, Spring Boot 4, Spring Security, Spring Data JPA, PostgreSQL 17, Redis, Kafka, Flyway, Swagger,
-Docker, Mailpit, JUnit, Testcontainers
+Docker, Mailpit, JUnit, Testcontainers, Prometheus, Grafana, k6
 
 Web app: React, TypeScript, Vite, Tailwind CSS
 
-## Database
-
-| Table | What it stores |
-|---|---|
-| `users` | Customers and admins |
-| `products` | Name, price, stock and sold count |
-| `orders` | Status, payment method, recipient, total, expiry time and idempotency key |
-| `order_items` | Quantity and the price at the time of the order |
-| `shipments` | Where the goods of an order are |
-| `payments` | Money that arrived, including money that needs a refund |
-| `outbox_events` | Events for Kafka. `sent_at` is empty until Kafka has them |
-| `processed_events` | Events that each consumer already handled |
-
-Money is stored as whole numbers of VND.
-
 ## Getting started
 
-You need Docker. Java 21 is only needed for development.
+You need Docker.
 
 1. Copy `.env.example` to `.env`.
-2. Set `POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET`. You can create a secret with:
-
-   ```bash
-   openssl rand -base64 32
-   ```
-
+2. Set `POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET`.
+   You can create a secret with `openssl rand -base64 32`.
 3. Start everything:
 
    ```bash
    docker compose --profile app up -d --build
    ```
 
-4. Open one of these:
-
-   | URL | What it is |
-   |---|---|
-   | `http://localhost:3001` | Web app |
-   | `http://localhost:8082/swagger-ui.html` | API docs |
-   | `http://localhost:8026` | Emails that the shop sent |
+| URL | What it is |
+|---|---|
+| `http://localhost:3001` | Web app |
+| `http://localhost:8082/swagger-ui.html` | API docs |
+| `http://localhost:8026` | Emails that the shop sent |
 
 ### Development
 
-Run everything in one terminal: Docker services, the API and the web app. Press `Ctrl+C` to stop the API and the web app.
+You also need Java 21 and Node.js. This starts Docker, the API and the web app in one terminal:
 
 ```bash
 npm install --prefix web
 npm run dev:all --prefix web
 ```
 
-Open `http://localhost:3001`. Or start each part yourself:
-
-Run PostgreSQL, Redis, Kafka and Mailpit in Docker, and the app on your machine:
-
-```bash
-docker compose up -d
-./mvnw spring-boot:run
-```
-
-Then start the web app in another terminal and open `http://localhost:3001`:
-
-```bash
-cd web
-npm install
-npm run dev
-```
-
 ## Demo data
 
-Start the app with the `demo` profile to create users and products to try.
-It is safe to start it more than once.
-
-```bash
-./mvnw spring-boot:run "-Dspring-boot.run.profiles=demo"
-```
-
-If the app runs in Docker, add `SPRING_PROFILES_ACTIVE=demo` to `.env` before you start it.
+To get some products and users, add `SPRING_PROFILES_ACTIVE=demo` to `.env` before you start the app in Docker.
+Without Docker, run `./mvnw spring-boot:run "-Dspring-boot.run.profiles=demo"`.
 
 | Email | Password | Role |
 |---|---|---|
@@ -101,15 +59,7 @@ If the app runs in Docker, add `SPRING_PROFILES_ACTIVE=demo` to `.env` before yo
 | `bob@example.com` | `password123` | Customer |
 | `manager@example.com` | `password123` | Admin |
 
-Never use this profile in production, because everyone can read these passwords.
-
-## Try it with Postman
-
-The `postman/collections/Mini Shop API` folder has a request for every endpoint, with tests.
-
-1. Start the app with the [demo data](#demo-data).
-2. Open this project folder in Postman 12.
-3. Run the whole collection, or run both login requests first. They save the tokens for the other requests.
+Never use this in production, because everyone can read these passwords.
 
 ## API
 
@@ -147,52 +97,31 @@ Send the access token in the `Authorization: Bearer <token>` header.
 Admins manage the shop and cannot buy, so the cart and order endpoints are for customers only.
 The only admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the app starts.
 
-## How placing an order works
+## How it works
 
-`POST /orders` needs a `paymentMethod` (`BANK_TRANSFER` or `COD`), a `recipient` and an `Idempotency-Key` header with a UUID. Sending the same key again returns the same order.
+### Placing an order
 
-Everything happens in one transaction, so it all succeeds or nothing changes:
+When a customer places an order, the app takes the products out of stock, saves the order and saves an event.
+All of this is one transaction, so either everything is saved or nothing is.
 
-1. Lock the user, so two clicks run one after the other.
-2. Take the stock with `UPDATE ... SET stock = stock - n WHERE id = ? AND stock >= n`.
-   Products are always updated in ascending id order to avoid deadlocks.
-3. Save the order as `PENDING` with the current prices. A bank transfer order expires after 15 minutes.
-4. Save an `ORDER_CREATED` event in `outbox_events`.
+The stock only goes down if there is enough left, so two customers can never buy the same last item.
+Each order request also has an `Idempotency-Key`. If the customer clicks twice, they still get only one order.
 
-After the commit, the ordered items are removed from the cart. A user can have at most 3 unpaid orders.
+A customer can have at most 3 unpaid orders.
 
-## How payment works
+### Payment
 
-An order can be paid only while it is `PENDING`. Every change locks the order first, so when a payment
-and the expiry happen at the same moment, only one of them wins.
+With a bank transfer, the customer scans a QR code and has 15 minutes to pay. The payment gateway then tells the app
+that the money arrived. If nobody pays, the order is cancelled and the products go back in stock.
+With cash on delivery, the order is paid when the goods arrive.
 
-| Method | `PAID` when | Expires |
-|---|---|---|
-| `BANK_TRANSFER` | The webhook reports the exact amount | After 15 minutes, checked every 10 seconds |
-| `COD` | The goods are delivered | Never |
+If the amount is wrong or the order is already cancelled, the payment is marked `REFUND_REQUIRED`.
+Sending the money back is manual.
 
-The webhook checks the HMAC signature first. Then:
+`PAYMENT_PROVIDER` chooses the gateway: `simulator` uses no real money, and `sepay` uses a real bank account.
+SePay is only tested with sample data so far.
 
-| Money that arrives | Result |
-|---|---|
-| Exact amount for a `PENDING` order | Payment `PAID`, order `PAID`, `ORDER_PAID` event |
-| Wrong amount, paid twice, order cancelled or unknown | Payment `REFUND_REQUIRED`, the order does not change |
-| The same transaction again | Ignored |
-
-Refunds are only marked. Sending the money back is manual.
-
-### Payment gateways
-
-Each gateway is one class that implements `PaymentGateway`. `PAYMENT_PROVIDER` chooses which one runs.
-
-- `simulator`: no real money. Any customer can mark an order as paid, so never use it in production.
-- `sepay`: shows a VietQR code. Set `SEPAY_BANK` and `SEPAY_ACCOUNT`, then create a SePay webhook to
-  `https://<your-domain>/payments/webhook` with HMAC-SHA256 and put its key in `PAYMENT_WEBHOOK_SECRET`.
-  It is tested with sample data from the SePay docs, not with a real account.
-
-## How delivery and stock work
-
-The order status is about the money. The shipment status is about the goods.
+### Delivery
 
 ```text
 PREPARING --> SHIPPING --> DELIVERED
@@ -201,80 +130,62 @@ PREPARING --> SHIPPING --> DELIVERED
     +--> CANCELLED
 ```
 
-A `COD` order gets a shipment at once. A `BANK_TRANSFER` order gets one after the payment.
+An order can be cancelled until it is shipped. If a delivery fails, the products go back in stock
+only after an admin has checked them.
 
-Stock is taken when the order is placed. It comes back only when the goods are really in the warehouse:
+With `SHIPMENT_SIMULATOR_ENABLED=true`, the app plays the delivery company. Never use it in production.
 
-| What happens | Stock | Money that was paid |
-|---|---|---|
-| Expired, or cancelled before shipping | All of it comes back at once | `REFUND_REQUIRED` |
-| Delivery failed, goods on the way back | Does not change yet | Does not change yet |
-| Goods returned | Only the good items come back | `REFUND_REQUIRED` |
+### Events
 
-A shipped order cannot be cancelled. Returns after a delivery are not supported.
-
-### Delivery simulator
-
-With `SHIPMENT_SIMULATOR_ENABLED=true`, a job plays the delivery company. An order ships after 1 minute
-and arrives 1 minute later. About 20% of the deliveries fail and go to `RETURNING`.
-Then an admin checks the goods and calls `returned`. Never use it in production,
-because it marks `COD` orders as paid.
-
-## How events work
-
-An email must not slow down an order, and an order must not fail because Kafka is down.
-So the order only saves an event in its own transaction (the outbox pattern):
+An order should still work when Kafka is down. So the app first saves each event in the `outbox_events` table,
+together with the order. A job sends the waiting events to Kafka every second:
 
 ```text
-order + outbox_events (one transaction)
-      |
-      |  job, every second
-      v
-Kafka topic order-events
-      |
-      +--> group "email"       sends an email
-      +--> group "sold-count"  adds to sold_count when the order is delivered
+order + event --> outbox_events --> Kafka --> email
+                                         --> sold count
 ```
 
-| Problem | What happens |
+If Kafka is down, the events wait in the table and are sent later. An event can arrive twice,
+so each consumer remembers which events it already handled.
+
+## Load tests
+
+Measured with k6 on my laptop (Intel i5-11400H), with 300,000 old orders in the database
+and 2 CPUs and 1 GB of memory for the API:
+
+| Test | Result |
 |---|---|
-| Kafka is down | Orders still work. The events wait in the table and are sent later |
-| The app stops before it saves `sent_at` | The event is sent again, so it can arrive twice |
-| An event arrives twice | `processed_events` already has its id, so it is skipped |
-| A consumer fails | It tries 5 more times in about 30 seconds, then moves the message to `order-events-dlt` |
+| 200 customers want the last 50 products at the same moment | Exactly 50 orders, never oversold |
+| 50 customers order without a break | 105 orders per second, 95% under 180 ms |
+| 100 visitors look at products | 2,585 requests per second, 95% under 135 ms |
+| Kafka is down for 25 seconds | All 7,665 orders worked, all events were sent later |
 
-- `sold_count` and `processed_events` change in one transaction, so nothing is counted twice.
-- An email cannot be part of a transaction. If the app stops right after sending one, it can be sent again.
-- Events of the same order use the same key, so they stay in order.
-- Messages in `order-events-dlt` are kept but not sent again automatically.
+To run them yourself, start a separate shop with its own database, fill it, and run a test:
 
-A `COD` order gets no payment email, because it is paid at the moment of the delivery.
+```bash
+docker compose -f compose.yaml -f load-test/compose.yaml up -d --build app
+docker compose -f compose.yaml -f load-test/compose.yaml exec postgres sh -c 'psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d $POSTGRES_DB -f /seed.sql'
+docker compose -f compose.yaml -f load-test/compose.yaml run --rm k6 run flash-sale.js
+```
 
-## Web app
+If the second command says that a table does not exist, wait a few seconds and try again.
+The other tests are `checkout.js` and `browse.js`. Delete everything with:
 
-The `web` folder has pages for the products, cart, checkout, payment and orders.
-Anyone can see the products, everything else needs a login.
-Admins do not shop. They get their own pages for orders, products and events.
-The events page shows each event on its way from the outbox to Kafka and the consumers.
+```bash
+docker compose -f compose.yaml -f load-test/compose.yaml --profile "*" down -v
+```
 
-- The browser only talks to the web server, which sends `/api` to the backend. So the backend needs no CORS setup.
-- The access token stays in memory. The refresh token is kept until the tab is closed.
-- All tabs share one `Idempotency-Key` until the order is placed or the cart changes,
-  so trying again or ordering in two tabs does not create a second order.
-- The order page asks the API for changes every 5 seconds.
+## Monitoring
+
+```bash
+docker compose --profile monitoring up -d
+```
 
 ## Run the tests
 
-Docker must be running. The tests use a temporary database, Redis and Kafka.
+Docker must be running for the API tests.
 
 ```bash
 ./mvnw test
-```
-
-Web app: the tests use a fake API, so nothing else has to run.
-
-```bash
-cd web
-npm install
-npm test
+npm test --prefix web
 ```

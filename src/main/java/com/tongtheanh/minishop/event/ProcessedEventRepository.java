@@ -9,7 +9,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 public interface ProcessedEventRepository extends JpaRepository<ProcessedEvent, ProcessedEvent.Key> {
 
-    List<ProcessedEvent> findByIdEventIdIn(List<Long> eventIds);
+    // The index starts with the consumer. Without it, this reads the whole table.
+    List<ProcessedEvent> findByIdConsumerInAndIdEventIdIn(List<String> consumers, List<Long> eventIds);
 
     // Returns 0 when this consumer already handled the event.
     @Transactional

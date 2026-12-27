@@ -1,0 +1,72 @@
+# Changes for a real server. Copy .env.prod.example to .env to use them.
+services:
+  postgres:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+
+  redis:
+    ports: !reset []
+    restart: unless-stopped
+
+  kafka:
+    ports: !reset []
+    restart: unless-stopped
+
+  # Real emails go to a provider, so Mailpit never starts here
+  mailpit:
+    profiles: [never]
+
+  app:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      # Never create the demo users here, their password is public
+      SPRING_PROFILES_ACTIVE: ""
+      SPRINGDOC_API_DOCS_ENABLED: "false"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "false"
+      JWT_SECRET: ${JWT_SECRET:?}
+      # Real payments and deliveries only
+      PAYMENT_PROVIDER: sepay
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?}
+      SEPAY_BANK: ${SEPAY_BANK:?}
+      SEPAY_ACCOUNT: ${SEPAY_ACCOUNT:?}
+      SHIPMENT_SIMULATOR_ENABLED: "false"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      MAIL_HOST: ${MAIL_HOST:?}
+      MAIL_PORT: ${MAIL_PORT:?}
+      MAIL_USERNAME: ${MAIL_USERNAME:?}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:?}
+      MAIL_FROM: ${MAIL_FROM:?}
+      MAIL_TLS_REQUIRED: ${MAIL_TLS_REQUIRED:-true}
+
+  web:
+    ports: !reset []
+    restart: unless-stopped
+
+  prometheus:
+    restart: unless-stopped
+
+  grafana:
+    restart: unless-stopped
+
+  # The only service open to the internet. It gets and renews the HTTPS certificate.
+  caddy:
+    image: caddy:2-alpine
+    profiles: [app]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on:
+      - web
+
+volumes:
+  caddydata:
