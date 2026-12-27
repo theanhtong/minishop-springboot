@@ -30,7 +30,11 @@ import org.springframework.test.web.servlet.MockMvc;
         "app.payment.webhook-secret=test-webhook-secret",
         // Tests call the jobs themselves.
         "app.order-expiry-interval=1h",
-        "app.shipment-simulator.enabled=false"
+        "app.shipment-simulator.enabled=false",
+        "app.outbox-interval=1h",
+        // Only EventTests start Kafka.
+        "spring.kafka.admin.auto-create=false",
+        "spring.kafka.listener.auto-startup=false"
 })
 @AutoConfigureMockMvc
 @Import(ContainersTestConfig.class)

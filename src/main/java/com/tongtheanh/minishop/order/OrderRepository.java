@@ -22,6 +22,9 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @EntityGraph(attributePaths = {"items", "items.product"})
     Optional<Order> findByIdAndUserId(Long id, Long userId);
 
+    @EntityGraph(attributePaths = "user")
+    Optional<Order> findWithUserById(Long id);
+
     Page<Order> findByUserId(Long userId, Pageable pageable);
 
     // Every change of an order or its shipment locks the order first, so they run one after another.

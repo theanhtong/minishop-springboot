@@ -30,6 +30,37 @@ services:
       timeout: 3s
       retries: 20
 
+  # The app on your machine uses localhost:9096, containers use kafka:29092
+  kafka:
+    image: apache/kafka:4.4.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENERS: HOST://:9096,DOCKER://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:9096,DOCKER://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,DOCKER:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xmx512m
+    ports:
+      - "127.0.0.1:9096:9096"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+
+  # Catches every email instead of sending it. Read them at http://localhost:8026
+  mailpit:
+    image: axllent/mailpit:v1.35
+    ports:
+      - "127.0.0.1:1026:1025"
+      - "127.0.0.1:8026:8025"
+
   # Starts only with: docker compose --profile app up
   app:
     build: .
@@ -42,6 +73,13 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      KAFKA_SERVERS: kafka:29092
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_TLS_REQUIRED: ${MAIL_TLS_REQUIRED:-false}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@minishop.local}
       JWT_SECRET: ${JWT_SECRET}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-simulator}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET}
@@ -58,7 +96,11 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      # Not "healthy": the shop also works while Kafka is down
+      kafka:
+        condition: service_started
 
 volumes:
+  kafkadata:
   pgdata:
   redisdata:

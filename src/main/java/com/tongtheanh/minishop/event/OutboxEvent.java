@@ -47,4 +47,8 @@ public class OutboxEvent {
         this.type = type;
         this.payload = payload;
     }
+
+    public void markSent() {
+        this.sentAt = Instant.now();
+    }
 }

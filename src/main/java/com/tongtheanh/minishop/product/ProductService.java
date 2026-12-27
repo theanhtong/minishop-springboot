@@ -66,6 +66,12 @@ public class ProductService {
         return product;
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void addSold(Long id, int quantity) {
+        productRepository.addSold(id, quantity);
+        events.publishEvent(new ProductChangedEvent(id));
+    }
+
     private Product findProduct(Long id) {
         return productRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));

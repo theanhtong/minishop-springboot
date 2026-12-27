@@ -9,12 +9,12 @@ without overselling or losing anything.
 
 ## Status
 
-Work in progress. Users can register, log in, see products, fill a cart, place an order and pay for it. Admins can manage products and deliver orders. Events are saved but not sent yet.
+Work in progress. Users can register, log in, see products, fill a cart, place an order and pay for it. Admins can manage products and deliver orders. Customers get emails about their orders.
 
 ## Tech stack
 
-Java 21, Spring Boot 4, Spring Security, Spring Data JPA, PostgreSQL 17, Redis, Flyway, Swagger,
-Docker, JUnit, Testcontainers
+Java 21, Spring Boot 4, Spring Security, Spring Data JPA, PostgreSQL 17, Redis, Kafka, Flyway, Swagger,
+Docker, Mailpit, JUnit, Testcontainers
 
 ## Database
 
@@ -26,8 +26,8 @@ Docker, JUnit, Testcontainers
 | `order_items` | Quantity and the price at the time of the order |
 | `shipments` | Where the goods of an order are |
 | `payments` | Money that arrived, including money that needs a refund |
-| `outbox_events` | Events that wait to be sent |
-| `processed_events` | Events that were already handled |
+| `outbox_events` | Events for Kafka. `sent_at` is empty until Kafka has them |
+| `processed_events` | Events that each consumer already handled |
 
 Money is stored as whole numbers of VND.
 
@@ -48,11 +48,11 @@ You need Docker. Java 21 is only needed for development.
    docker compose --profile app up -d --build
    ```
 
-4. Open Swagger at `http://localhost:8082/swagger-ui.html`.
+4. Open Swagger at `http://localhost:8082/swagger-ui.html` and read the emails at `http://localhost:8026`.
 
 ### Development
 
-Run only PostgreSQL and Redis in Docker, and the app on your machine:
+Run PostgreSQL, Redis, Kafka and Mailpit in Docker, and the app on your machine:
 
 ```bash
 docker compose up -d
@@ -192,9 +192,39 @@ and arrives 1 minute later. About 20% of the deliveries fail and go to `RETURNIN
 Then an admin checks the goods and calls `returned`. Never use it in production,
 because it marks `COD` orders as paid.
 
+## How events work
+
+An email must not slow down an order, and an order must not fail because Kafka is down.
+So the order only saves an event in its own transaction (the outbox pattern):
+
+```text
+order + outbox_events (one transaction)
+      |
+      |  job, every second
+      v
+Kafka topic order-events
+      |
+      +--> group "email"       sends an email
+      +--> group "sold-count"  adds to sold_count when the order is delivered
+```
+
+| Problem | What happens |
+|---|---|
+| Kafka is down | Orders still work. The events wait in the table and are sent later |
+| The app stops before it saves `sent_at` | The event is sent again, so it can arrive twice |
+| An event arrives twice | `processed_events` already has its id, so it is skipped |
+| A consumer fails | It tries 5 more times in about 30 seconds, then moves the message to `order-events-dlt` |
+
+- `sold_count` and `processed_events` change in one transaction, so nothing is counted twice.
+- An email cannot be part of a transaction. If the app stops right after sending one, it can be sent again.
+- Events of the same order use the same key, so they stay in order.
+- Messages in `order-events-dlt` are kept but not sent again automatically.
+
+A `COD` order gets no payment email, because it is paid at the moment of the delivery.
+
 ## Run the tests
 
-Docker must be running. The tests use a temporary database and Redis.
+Docker must be running. The tests use a temporary database, Redis and Kafka.
 
 ```bash
 ./mvnw test

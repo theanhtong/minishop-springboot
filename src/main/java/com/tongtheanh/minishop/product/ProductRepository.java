@@ -11,6 +11,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @Query(value = "UPDATE products SET stock = stock + :quantity WHERE id = :id", nativeQuery = true)
     int addStock(@Param("id") Long id, @Param("quantity") int quantity);
 
+    @Modifying
+    @Query(value = "UPDATE products SET sold_count = sold_count + :quantity WHERE id = :id", nativeQuery = true)
+    int addSold(@Param("id") Long id, @Param("quantity") int quantity);
+
     // Returns 0 when there is not enough stock.
     @Modifying
     @Query(value = "UPDATE products SET stock = stock - :quantity WHERE id = :id AND stock >= :quantity",
