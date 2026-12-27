@@ -1,6 +1,6 @@
 # Mini Shop
 
-A small online shop API built with Java and Spring Boot.
+A small online shop: a REST API built with Java and Spring Boot, and a web app built with React.
 The goal is to learn how an order works from start to end: reserve stock, pay, and send events
 without overselling or losing anything.
 
@@ -15,6 +15,8 @@ Work in progress. Users can register, log in, see products, fill a cart, place a
 
 Java 21, Spring Boot 4, Spring Security, Spring Data JPA, PostgreSQL 17, Redis, Kafka, Flyway, Swagger,
 Docker, Mailpit, JUnit, Testcontainers
+
+Web app: React, TypeScript, Vite, Tailwind CSS
 
 ## Database
 
@@ -48,15 +50,38 @@ You need Docker. Java 21 is only needed for development.
    docker compose --profile app up -d --build
    ```
 
-4. Open Swagger at `http://localhost:8082/swagger-ui.html` and read the emails at `http://localhost:8026`.
+4. Open one of these:
+
+   | URL | What it is |
+   |---|---|
+   | `http://localhost:3001` | Web app |
+   | `http://localhost:8082/swagger-ui.html` | API docs |
+   | `http://localhost:8026` | Emails that the shop sent |
 
 ### Development
+
+Run everything in one terminal: Docker services, the API and the web app. Press `Ctrl+C` to stop the API and the web app.
+
+```bash
+npm install --prefix web
+npm run dev:all --prefix web
+```
+
+Open `http://localhost:3001`. Or start each part yourself:
 
 Run PostgreSQL, Redis, Kafka and Mailpit in Docker, and the app on your machine:
 
 ```bash
 docker compose up -d
 ./mvnw spring-boot:run
+```
+
+Then start the web app in another terminal and open `http://localhost:3001`:
+
+```bash
+cd web
+npm install
+npm run dev
 ```
 
 ## Demo data
@@ -97,26 +122,29 @@ The `postman/collections/Mini Shop API` folder has a request for every endpoint,
 | GET | `/users/me` | Logged in | My profile |
 | GET | `/products?page=0&size=20` | Public | List products |
 | GET | `/products/{id}` | Public | One product, cached in Redis for 5 minutes |
-| GET | `/cart` | Logged in | My cart with the current prices |
-| PUT | `/cart/items/{productId}` | Logged in | Add an item or change its quantity |
-| DELETE | `/cart/items/{productId}` | Logged in | Remove an item |
-| POST | `/orders` | Logged in | Order everything in my cart |
-| GET | `/orders?page=0&size=20` | Logged in | My orders, newest first |
-| GET | `/orders/{id}` | Logged in | One of my orders with its items |
-| POST | `/orders/{id}/cancel` | Logged in | Cancel my order before it is shipped |
-| GET | `/orders/{id}/payment` | Logged in | How to pay: amount, transfer content and QR code |
+| GET | `/cart` | Customer | My cart with the current prices |
+| PUT | `/cart/items/{productId}` | Customer | Add an item or change its quantity |
+| DELETE | `/cart/items/{productId}` | Customer | Remove an item |
+| POST | `/orders` | Customer | Order everything in my cart |
+| GET | `/orders?page=0&size=20` | Customer | My orders, newest first |
+| GET | `/orders/{id}` | Customer | One of my orders with its items |
+| POST | `/orders/{id}/cancel` | Customer | Cancel my order before it is shipped |
+| GET | `/orders/{id}/payment` | Customer | How to pay: amount, transfer content and QR code |
 | POST | `/payments/webhook` | Signature | The payment gateway reports money here |
-| POST | `/simulator/transfers` | Logged in | Pretend to pay. Only with `PAYMENT_PROVIDER=simulator` |
+| POST | `/simulator/transfers` | Customer | Pretend to pay. Only with `PAYMENT_PROVIDER=simulator` |
 | POST | `/admin/products` | Admin | Add a product with no stock |
 | PUT | `/admin/products/{id}` | Admin | Change the name and price |
-| POST | `/admin/products/{id}/stock` | Admin | Add stock |
+| POST | `/admin/products/{id}/stock` | Admin | Change the stock: `5` adds 5, `-3` removes 3. It cannot go below 0 |
+| GET | `/admin/orders?page=0&size=20` | Admin | All orders, newest first |
 | POST | `/admin/orders/{id}/cancel` | Admin | Cancel any order before it is shipped |
 | POST | `/admin/orders/{id}/ship` | Admin | The goods left the warehouse |
 | POST | `/admin/orders/{id}/delivered` | Admin | The customer has the goods. A COD order becomes `PAID` |
 | POST | `/admin/orders/{id}/delivery-failed` | Admin | The goods are on the way back |
 | POST | `/admin/orders/{id}/returned` | Admin | The goods are back. Say how many can be sold again |
+| GET | `/admin/events?page=0&size=20` | Admin | Outbox events: waiting, sent to Kafka, handled by which consumer |
 
 Send the access token in the `Authorization: Bearer <token>` header.
+Admins manage the shop and cannot buy, so the cart and order endpoints are for customers only.
 The only admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` when the app starts.
 
 ## How placing an order works
@@ -157,7 +185,7 @@ Refunds are only marked. Sending the money back is manual.
 
 Each gateway is one class that implements `PaymentGateway`. `PAYMENT_PROVIDER` chooses which one runs.
 
-- `simulator`: no real money. Any logged-in user can mark an order as paid, so never use it in production.
+- `simulator`: no real money. Any customer can mark an order as paid, so never use it in production.
 - `sepay`: shows a VietQR code. Set `SEPAY_BANK` and `SEPAY_ACCOUNT`, then create a SePay webhook to
   `https://<your-domain>/payments/webhook` with HMAC-SHA256 and put its key in `PAYMENT_WEBHOOK_SECRET`.
   It is tested with sample data from the SePay docs, not with a real account.
@@ -222,10 +250,31 @@ Kafka topic order-events
 
 A `COD` order gets no payment email, because it is paid at the moment of the delivery.
 
+## Web app
+
+The `web` folder has pages for the products, cart, checkout, payment and orders.
+Anyone can see the products, everything else needs a login.
+Admins do not shop. They get their own pages for orders, products and events.
+The events page shows each event on its way from the outbox to Kafka and the consumers.
+
+- The browser only talks to the web server, which sends `/api` to the backend. So the backend needs no CORS setup.
+- The access token stays in memory. The refresh token is kept until the tab is closed.
+- All tabs share one `Idempotency-Key` until the order is placed or the cart changes,
+  so trying again or ordering in two tabs does not create a second order.
+- The order page asks the API for changes every 5 seconds.
+
 ## Run the tests
 
 Docker must be running. The tests use a temporary database, Redis and Kafka.
 
 ```bash
 ./mvnw test
+```
+
+Web app: the tests use a fake API, so nothing else has to run.
+
+```bash
+cd web
+npm install
+npm test
 ```

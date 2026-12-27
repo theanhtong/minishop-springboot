@@ -35,6 +35,14 @@ class RoleTests extends IntegrationTest {
     }
 
     @Test
+    void adminsCannotBuy() throws Exception {
+        for (String path : new String[] {"/cart", "/orders"}) {
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(admin()))).andExpect(status().isForbidden());
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(newCustomer()))).andExpect(status().isOk());
+        }
+    }
+
+    @Test
     void restartDoesNotCreateASecondAdmin() {
         adminSetup.run(null);
 

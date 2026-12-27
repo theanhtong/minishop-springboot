@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -155,12 +156,41 @@ class ProductTests extends IntegrationTest {
     }
 
     @Test
+    void adminsCanRemoveStockButNotBelowZero() throws Exception {
+        Long id = newProduct(100, 10);
+        productService.getProduct(id); // fills the cache
+
+        adjustStock(id, -3).andExpect(status().isOk()).andExpect(jsonPath("$.stock").value(7));
+        adjustStock(id, -8).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Not enough stock: only 7 left"));
+        adjustStock(id, 0).andExpect(status().isBadRequest());
+
+        mvc.perform(get("/products/" + id)).andExpect(jsonPath("$.stock").value(7));
+        adjustStock(id, -7).andExpect(status().isOk()).andExpect(jsonPath("$.stock").value(0));
+    }
+
+    @Test
+    void removingStockAtOnceNeverGoesBelowZero() throws Exception {
+        Long id = newProduct(100, 10);
+
+        // Only 3 of the 20 fit.
+        assertThat(runTogether(Collections.nCopies(20, () -> productService.adjustStock(id, -3)))).hasSize(17);
+
+        assertThat(jdbc.queryForObject("select stock from products where id = ?", Integer.class, id)).isEqualTo(1);
+    }
+
+    @Test
     void addingStockAtOnceLosesNothing() throws Exception {
         Long id = newProduct(100, 0);
 
-        assertThat(runTogether(Collections.nCopies(20, () -> productService.addStock(id, 5)))).isEmpty();
+        assertThat(runTogether(Collections.nCopies(20, () -> productService.adjustStock(id, 5)))).isEmpty();
 
         assertThat(jdbc.queryForObject("select stock from products where id = ?", Integer.class, id)).isEqualTo(100);
+    }
+
+    private ResultActions adjustStock(Long id, int quantity) throws Exception {
+        return mvc.perform(json(post("/admin/products/" + id + "/stock"), "{\"quantity\": " + quantity + "}")
+                .header(HttpHeaders.AUTHORIZATION, bearer(admin())));
     }
 
     private Long newProduct(long price, int stock) {

@@ -1,6 +1,6 @@
 package com.tongtheanh.minishop.product;
 
-import com.tongtheanh.minishop.product.dto.AddStockRequest;
+import com.tongtheanh.minishop.product.dto.AdjustStockRequest;
 import com.tongtheanh.minishop.product.dto.ProductRequest;
 import com.tongtheanh.minishop.product.dto.ProductResponse;
 import jakarta.validation.Valid;
@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/admin/products")
@@ -33,7 +34,10 @@ public class AdminProductController {
     }
 
     @PostMapping("/{id}/stock")
-    public ProductResponse addStock(@PathVariable Long id, @Valid @RequestBody AddStockRequest request) {
-        return productService.addStock(id, request.quantity());
+    public ProductResponse adjustStock(@PathVariable Long id, @Valid @RequestBody AdjustStockRequest request) {
+        if (request.quantity() == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity must not be 0");
+        }
+        return productService.adjustStock(id, request.quantity());
     }
 }

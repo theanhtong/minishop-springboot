@@ -49,10 +49,15 @@ public class ProductService {
     }
 
     @Transactional
-    public ProductResponse addStock(Long id, int quantity) {
-        productRepository.addStock(id, quantity);
+    public ProductResponse adjustStock(Long id, int quantity) {
+        boolean adjusted = productRepository.adjustStock(id, quantity) == 1;
+        Product product = findProduct(id);
+        if (!adjusted) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Not enough stock: only " + product.getStock() + " left");
+        }
         events.publishEvent(new ProductChangedEvent(id));
-        return ProductResponse.from(findProduct(id));
+        return ProductResponse.from(product);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

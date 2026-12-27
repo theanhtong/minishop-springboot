@@ -68,7 +68,7 @@ public class ShipmentService {
         paymentService.markForRefund(order);
         goodQuantities.forEach((productId, quantity) -> {
             if (quantity > 0) {
-                productService.addStock(productId, quantity);
+                productService.adjustStock(productId, quantity);
             }
         });
         return OrderResponse.from(order, shipment);

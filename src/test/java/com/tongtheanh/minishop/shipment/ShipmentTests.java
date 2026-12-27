@@ -1,6 +1,7 @@
 package com.tongtheanh.minishop.shipment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -120,6 +121,25 @@ class ShipmentTests extends IntegrationTest {
 
         assertThat(stock(mouse)).isEqualTo(10);
         assertThat(payments(order)).containsExactly("REFUND_REQUIRED");
+    }
+
+    @Test
+    void adminsSeeAllOrders() throws Exception {
+        Long bank = newOrder(PaymentMethod.BANK_TRANSFER);
+        Long cod = newOrder(PaymentMethod.COD);
+
+        mvc.perform(get("/admin/orders?size=2").header(HttpHeaders.AUTHORIZATION, bearer(admin())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].order.id").value(cod))
+                .andExpect(jsonPath("$.items[0].customerEmail").value(customer.getEmail()))
+                .andExpect(jsonPath("$.items[0].order.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].order.shipment.status").value("PREPARING"))
+                .andExpect(jsonPath("$.items[1].order.id").value(bank))
+                .andExpect(jsonPath("$.items[1].order.shipment").isEmpty());
+
+        mvc.perform(get("/admin/orders").header(HttpHeaders.AUTHORIZATION, bearer(customer)))
+                .andExpect(status().isForbidden());
     }
 
     @Test

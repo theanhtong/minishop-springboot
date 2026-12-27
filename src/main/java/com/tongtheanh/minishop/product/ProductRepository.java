@@ -7,9 +7,11 @@ import org.springframework.data.repository.query.Param;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
 
+    // Returns 0 when the stock would go below 0.
     @Modifying
-    @Query(value = "UPDATE products SET stock = stock + :quantity WHERE id = :id", nativeQuery = true)
-    int addStock(@Param("id") Long id, @Param("quantity") int quantity);
+    @Query(value = "UPDATE products SET stock = stock + :quantity WHERE id = :id AND stock + :quantity >= 0",
+            nativeQuery = true)
+    int adjustStock(@Param("id") Long id, @Param("quantity") int quantity);
 
     @Modifying
     @Query(value = "UPDATE products SET sold_count = sold_count + :quantity WHERE id = :id", nativeQuery = true)

@@ -5,6 +5,7 @@ import com.tongtheanh.minishop.cart.CartService;
 import com.tongtheanh.minishop.common.PageResponse;
 import com.tongtheanh.minishop.event.EventType;
 import com.tongtheanh.minishop.event.OutboxService;
+import com.tongtheanh.minishop.order.dto.AdminOrderResponse;
 import com.tongtheanh.minishop.order.dto.OrderResponse;
 import com.tongtheanh.minishop.order.dto.OrderSummaryResponse;
 import com.tongtheanh.minishop.payment.PaymentService;
@@ -17,12 +18,16 @@ import com.tongtheanh.minishop.user.UserRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -134,7 +139,7 @@ public class OrderService {
         paymentService.markForRefund(order);
         order.getItems().stream()
                 .sorted(Comparator.comparing(item -> item.getProduct().getId()))
-                .forEach(item -> productService.addStock(item.getProduct().getId(), item.getQuantity()));
+                .forEach(item -> productService.adjustStock(item.getProduct().getId(), item.getQuantity()));
         return OrderResponse.from(order, shipment);
     }
 
@@ -155,6 +160,18 @@ public class OrderService {
         return PageResponse.from(orderRepository
                 .findByUserId(userId, PageRequest.of(page, size, Sort.by("id").descending()))
                 .map(OrderSummaryResponse::from));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AdminOrderResponse> getAllOrders(int page, int size) {
+        Page<Order> orders = orderRepository.findAll(PageRequest.of(page, size, Sort.by("id").descending()));
+        List<Long> ids = orders.map(Order::getId).toList();
+        // Loads the items and users of the whole page at once, not one query per order.
+        orderRepository.findWithItemsByIdIn(ids);
+        Map<Long, Shipment> shipments = shipmentRepository.findByOrderIdIn(ids).stream()
+                .collect(Collectors.toMap(shipment -> shipment.getOrder().getId(), Function.identity()));
+        return PageResponse.from(orders.map(order -> new AdminOrderResponse(order.getUser().getEmail(),
+                OrderResponse.from(order, shipments.get(order.getId())))));
     }
 
     public OrderResponse getOrder(Long userId, Long orderId) {

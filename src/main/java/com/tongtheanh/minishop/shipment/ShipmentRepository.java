@@ -12,6 +12,8 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long> {
 
     Optional<Shipment> findByOrderId(Long orderId);
 
+    List<Shipment> findByOrderIdIn(List<Long> orderIds);
+
     @Query("SELECT s.order.id FROM Shipment s WHERE s.status = PREPARING AND s.createdAt <= :time ORDER BY s.createdAt")
     List<Long> findOrderIdsPreparedBefore(@Param("time") Instant time, Limit limit);
 

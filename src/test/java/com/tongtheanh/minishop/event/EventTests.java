@@ -2,6 +2,8 @@ package com.tongtheanh.minishop.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
@@ -9,6 +11,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.tongtheanh.minishop.cart.CartService;
 import com.tongtheanh.minishop.order.OrderService;
@@ -34,6 +39,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.mail.MailSendException;
@@ -41,6 +47,7 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.kafka.KafkaContainer;
 
 @Import(EventTests.KafkaTestConfig.class)
@@ -113,6 +120,27 @@ class EventTests extends IntegrationTest {
         verify(mailSender, never()).send(email("We received the payment for your order #" + order));
         await().atMost(WAIT).untilAsserted(() ->
                 assertThat(productService.getProduct(mouse).soldCount()).isEqualTo(2));
+    }
+
+    @Test
+    void adminsSeeHowFarEachEventIs() throws Exception {
+        Long order = deliveredOrder();
+        getEvents().andExpect(jsonPath("$.waiting").value(3))
+                .andExpect(jsonPath("$.events.items[0].type").value("ORDER_DELIVERED"))
+                .andExpect(jsonPath("$.events.items[0].orderId").value(order))
+                .andExpect(jsonPath("$.events.items[0].sentAt").value(nullValue()))
+                .andExpect(jsonPath("$.events.items[0].handledBy").isEmpty());
+
+        outboxJob.sendEvents();
+
+        await().atMost(WAIT).untilAsserted(() -> getEvents()
+                .andExpect(jsonPath("$.waiting").value(0))
+                .andExpect(jsonPath("$.events.items[0].sentAt").value(notNullValue()))
+                .andExpect(jsonPath("$.events.items[0].handledBy.email").exists())
+                .andExpect(jsonPath("$.events.items[0].handledBy['sold-count']").exists())
+                // Only delivered orders are counted.
+                .andExpect(jsonPath("$.events.items[2].type").value("ORDER_CREATED"))
+                .andExpect(jsonPath("$.events.items[2].handledBy['sold-count']").doesNotExist()));
     }
 
     @Test
@@ -233,6 +261,11 @@ class EventTests extends IntegrationTest {
                 assertThat(seen).hasSize(6);
             });
         }
+    }
+
+    private ResultActions getEvents() throws Exception {
+        return mvc.perform(get("/admin/events").header(HttpHeaders.AUTHORIZATION, bearer(admin())))
+                .andExpect(status().isOk());
     }
 
     private Long newOrder() {

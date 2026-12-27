@@ -11,4 +11,6 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> 
     // The lock stops two running apps from sending the same events.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<OutboxEvent> findBySentAtIsNullOrderById(Limit limit);
+
+    long countBySentAtIsNull();
 }
